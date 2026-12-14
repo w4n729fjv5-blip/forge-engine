@@ -201,6 +201,7 @@ async function loadFaceUnits(){
  if(!faceUnitLoading)faceUnitLoading=fetch('assets/face-units.json').then(r=>{if(!r.ok)throw Error('Face units unavailable');return r.json()}).then(d=>{faceUnitPack=parseFaceUnits(d)}).catch(e=>{console.warn('Using procedural face fallback',e);faceUnitPack=null});
  await faceUnitLoading
 }
+loadFaceUnits().then(()=>invalidate());
 function faceUnitVertexIndex(o,p){
  let map=faceUnitIndexCache.get(o.vertices),key=q=>q.map(Math.fround).join(',');
  if(!map){map=new Map();o.vertices.forEach((q,i)=>{let k=key(q);if(!map.has(k))map.set(k,i)});faceUnitIndexCache.set(o.vertices,map)}return map.get(key(p))
@@ -267,7 +268,7 @@ function humanFaceColor(o,poly){let fit=faceFit(o),p=poly.map(i=>o.vertices[i]),
  return o.human.skin
 }
 function facialTargets(g,e,o){if(!o.human||!characterRigProfile(o))return;let B=g.B,mesh=e.mesh;
- if(!e.faceBase){e.faceBase=new Float32Array(mesh.getVerticesData(B.VertexBuffer.PositionKind));e.faceNormalBase=new Float32Array(mesh.getVerticesData(B.VertexBuffer.NormalKind));e.faceDeltas=Object.fromEntries(faceChannels.map(k=>{let arr=new Float32Array(e.faceBase.length);for(let j=0;j<arr.length;j+=3)if(e.faceBase[j+1]>faceFit(o).lip[1]-.13*o.human.height&&!k.startsWith('eyeLook'))arr.set(modelFacialDelta(o,[e.faceBase[j],e.faceBase[j+1],e.faceBase[j+2]],k),j);return [k,arr]}))}
+ if(!e.faceBase||e.faceUnitPack!==faceUnitPack){e.faceUnitPack=faceUnitPack;e.faceSignature=null;e.faceBase=new Float32Array(mesh.getVerticesData(B.VertexBuffer.PositionKind));e.faceNormalBase=new Float32Array(mesh.getVerticesData(B.VertexBuffer.NormalKind));e.faceDeltas=Object.fromEntries(faceChannels.map(k=>{let arr=new Float32Array(e.faceBase.length);for(let j=0;j<arr.length;j+=3)if(e.faceBase[j+1]>faceFit(o).lip[1]-.13*o.human.height&&!k.startsWith('eyeLook'))arr.set(modelFacialDelta(o,[e.faceBase[j],e.faceBase[j+1],e.faceBase[j+2]],k),j);return [k,arr]}))}
  let weights=faceChannels.map(k=>facialChannelWeight(o,k)),sig=weights.join(',');if(e.faceSignature===sig)return;
  let out=new Float32Array(e.faceBase);for(let k=0;k<weights.length;k++){if(weights[k]<=.0001)continue;let d=e.faceDeltas[faceChannels[k]];for(let j=0;j<out.length;j++)out[j]+=d[j]*weights[k]}
  mesh.updateVerticesData(B.VertexBuffer.PositionKind,out,true,false);
@@ -362,7 +363,7 @@ function headReferenceTarget(a,reference,neutral){
  return out
 }
 function fitHeadLabState(state){return fitHeadReference(state.asset,headReferenceTarget(state.asset,state.reference.landmarks,state.neutral?.landmarks),state.reference.weights)}
-function headAssetVertex(a,i,weights){let p=a.vertices[i].slice();for(let [k,ds] of Object.entries(a.targets)){let w=clamp(Number(weights?.[k])||0,0,1);if(w>.00001)for(let j=0;j<3;j++)p[j]+=ds[i][j]*w}return p}
+function headAssetVertex(a,i,weights){let p=a.vertices[i].slice();for(let [k,ds] of Object.entries(a.targets)){let w=clamp(Number(weights?.[k])||0,0,1);if(k==='mouthClose')w*=clamp(Number(weights?.jawOpen)||0,0,1);if(k.startsWith('eyeWide'))w*=1-clamp(Number(weights?.[k.endsWith('Left')?'eyeBlinkLeft':'eyeBlinkRight'])||0,0,1);if(w>.00001)for(let j=0;j<3;j++)p[j]+=ds[i][j]*w}return p}
 function headAssetPositions(a,weights){return a.vertices.map((_,i)=>headAssetVertex(a,i,weights))}
 function referenceLandmarks(points,width,height){
  if(!Array.isArray(points)||points.length<468||!Number.isFinite(width)||!Number.isFinite(height)||width<=0||height<=0)throw Error('Invalid photo landmarks');
