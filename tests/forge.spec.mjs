@@ -223,3 +223,23 @@ test('native hand curl changes with locomotion and idle adds subtle motion',asyn
  expect(result.curls[0]).toBeGreaterThan(0);expect(result.curls[1]).toBeGreaterThan(result.curls[0]);expect(result.curls[2]).toBeGreaterThan(result.curls[1]);
  expect(result.manual).toBeGreaterThan(result.curls[2]);expect(result.delta).toBeGreaterThan(.1);
 });
+
+test('save human as playable character and use native locomotion in play',async({page})=>{
+ await page.waitForFunction(()=>fullWalk&&extraNativeClips.run&&extraNativeClips.idle);
+ await page.evaluate(async()=>{await openHuman()});
+ await expect(page.getByRole('button',{name:'Save & use as player',exact:true})).toBeVisible();
+ await page.getByRole('button',{name:'Save & use as player',exact:true}).click();
+ let id=await page.evaluate(()=>objs.find(o=>o.isPlayer&&o.human)?.id);
+ expect(id).toBeGreaterThan(0);
+ await expect(page.getByRole('combobox',{name:'Playable character'})).toHaveValue(String(id));
+ await page.locator('#play').click();
+ await page.waitForFunction(()=>playerModel?.human&&previewBlendStates.has(player));
+ expect(await page.evaluate(()=>playerModel.id)).toBe(id);
+ await page.keyboard.down('w');
+ await page.waitForFunction(()=>previewBlendStates.get(player)?.speed>.6);
+ await page.keyboard.down('Shift');
+ await page.waitForFunction(()=>previewBlendStates.get(player)?.speed>1.5);
+ await page.keyboard.up('Shift');await page.keyboard.up('w');
+ await page.locator('#play').click();
+ expect(await page.evaluate(()=>objs.some(o=>o.id===selected&&o.isPlayer))).toBe(true);
+});
