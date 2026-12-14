@@ -25,7 +25,7 @@ test('editor loads without uncaught errors and supports add, undo, redo and play
 test('terrain controls, persistence and depth buffer', async ({page}) => {
   await page.locator('#terrain').click();
   await expect(page.locator('#brushPanel')).toBeVisible();
-  await page.waitForFunction(()=>typeof depthBuffer!=='undefined' && depthBuffer?.some(v=>v>0));
+  await page.waitForFunction(()=>typeof gpuActive!=='undefined' && (gpuActive || depthBuffer?.some(v=>v>0)));
   const result=await page.evaluate(()=>{
     const g=objs.find(o=>o.type==='ground');
     const p=project([0,g.pos[1]+g.scale[1]/2,2]);
@@ -46,4 +46,21 @@ test('grid snapping preserves selected object and step', async ({page})=>{
   await page.locator('#snapStep').selectOption('0.5');
   expect(await page.evaluate(()=>snapPosition(.76))).toBe(1);
   expect(await page.evaluate(()=>gizmoAxes(objs.find(o=>o.id===selected)).length)).toBeGreaterThan(0);
+});
+
+test('GPU rendering and CPU fallback preserve terrain picking', async ({page})=>{
+  await page.waitForFunction(()=>gpuActive || depthBuffer?.some(v=>v>0));
+  const result=await page.evaluate(()=>{
+    const g=objs.find(o=>o.type==='ground');
+    const p=project([0,0,2]);
+    return {gpu:gpuActive,hit:hit(...p)===g.id,depth:!!surfacePoint(p)};
+  });
+  expect(result.hit).toBe(true);
+  expect(result.depth).toBe(true);
+  if(result.gpu){
+    await page.locator('#renderer').click();
+    await expect(page.locator('#renderer')).toHaveText('Renderer: CPU');
+    await page.waitForFunction(()=>!gpuActive && depthBuffer?.some(v=>v>0));
+    expect(await page.evaluate(()=>hit(...project([0,0,2]))===objs.find(o=>o.type==='ground').id)).toBe(true);
+  }
 });
