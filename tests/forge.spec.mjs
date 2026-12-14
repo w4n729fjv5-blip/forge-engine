@@ -58,9 +58,17 @@ test('GPU rendering and CPU fallback preserve terrain picking', async ({page})=>
   expect(result.hit).toBe(true);
   expect(result.depth).toBe(true);
   if(result.gpu){
-    await page.locator('#renderer').click();
+    await page.evaluate(()=>{gpuWanted=false;invalidate()});
     await expect(page.locator('#renderer')).toHaveText('Renderer: CPU');
     await page.waitForFunction(()=>!gpuActive && depthBuffer?.some(v=>v>0));
     expect(await page.evaluate(()=>hit(...project([0,0,2]))===objs.find(o=>o.type==='ground').id)).toBe(true);
   }
+});
+
+test('automatically falls back when WebGL2 is unavailable',async ({page})=>{
+ await page.addInitScript(()=>{const get=HTMLCanvasElement.prototype.getContext;HTMLCanvasElement.prototype.getContext=function(type,...args){return type==='webgl2'?null:get.call(this,type,...args)}});
+ await page.reload();
+ await expect(page.locator('#renderer')).toHaveText('Renderer: CPU');
+ await page.waitForFunction(()=>depthBuffer?.some(v=>v>0));
+ expect(await page.evaluate(()=>hit(...project([0,0,2]))===objs.find(o=>o.type==='ground').id)).toBe(true);
 });
