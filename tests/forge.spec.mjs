@@ -307,3 +307,25 @@ test('motion capture editor imports, interprets, scrubs and preserves facial coe
  await page.getByRole('button',{name:'Play capture preview',exact:true}).click();
  await page.waitForFunction(()=>humanIdleTime>.2);
 });
+
+test('animation library saves clips, blends timeline poses and retains face and fingers',async({page})=>{
+ await page.waitForFunction(()=>fullWalk&&extraNativeClips.idle&&extraNativeClips.run);
+ await page.evaluate(async()=>{await openHuman()});
+ let result=await page.evaluate(()=>{
+  let o=objs[0],body=Array.from({length:33},()=>[0,0,0,1]);
+  for(let [i,v] of Object.entries({0:[0,.7,.08],7:[.07,.68,0],8:[-.07,.68,0],11:[.2,.45,0],12:[-.2,.45,0],13:[.35,.18,.04],14:[-.35,.18,.04],15:[.4,-.05,.16],16:[-.4,-.05,.16],23:[.12,0,0],24:[-.12,0,0],25:[.12,-.4,.06],26:[-.12,-.4,.06],27:[.12,-.8,0],28:[-.12,-.8,0],31:[.12,-.85,.16],32:[-.12,-.85,.16]}))body[i]=[...v,1];
+  let hand=[[0,0,0]];for(let f=0;f<5;f++)for(let j=0;j<4;j++)hand.push([(f-2)*.018,.035+j*.016,f===2?j*j*.004:0]);
+  let frames=Array.from({length:25},()=>({body:clone(body),hands:{l:clone(hand)},face:{jawOpen:1,eyeBlinkLeft:.4}}));
+  o.captureClip=validateCapture({format:'forge-capture-1',name:'Gesture',fps:24,frames,feet:'Planted'});
+  capturePreview(o,0);let p=humanoidProfile(o),q=o.rig.nodes[p.by['l-finger-3-2']].motionRotation,angle=2*Math.acos(Math.min(1,Math.abs(q[3])));
+  let id=saveCaptureToLibrary(o);o.animationSequence=[{id:'native-idle',length:2,blend:0},{id,length:1,blend:.4}];
+  let layout=sequenceLayout(o);sequencePreview(o,1.8);let face=o.captureFacePreview.jawOpen;
+  let saved=validate([o])[0],delta=facialDelta(o,[0,1.617,.126],'jawOpen');
+  humanTab='Animations';humanIdle=false;renderUI();invalidate();
+  return {angle,face,duration:sequenceDuration(o),overlap:layout[1].overlap,library:saved.animationLibrary.length,hands:saved.animationLibrary[0].clip.frames[0].hands.l.length,delta:delta[1],finite:rigMatrices(o.rig).every(m=>m.every(Number.isFinite))};
+ });
+ expect(result.angle).toBeGreaterThan(.01);expect(result.face).toBeGreaterThan(.4);expect(result.face).toBeLessThan(.6);
+ expect(result.duration).toBeCloseTo(2.6);expect(result.overlap).toBe(.4);expect(result.library).toBe(1);expect(result.hands).toBe(21);expect(result.delta).toBeLessThan(-.01);expect(result.finite).toBe(true);
+ await expect(page.getByRole('slider',{name:'Transition 1 seconds'})).toBeVisible();
+ await expect(page.getByRole('slider',{name:'Sequence time'})).toBeVisible();
+});
