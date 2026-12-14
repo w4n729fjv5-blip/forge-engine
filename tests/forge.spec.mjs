@@ -414,3 +414,21 @@ test('anatomical eye gaze, independent blink, teeth and jaw follow the head for 
  await page.getByRole('button',{name:'Natural smile',exact:true}).click();
  expect(await page.evaluate(()=>objs[0].captureFacePreview.cheekSquintLeft)).toBe(.45);
 });
+
+
+test('character topology adapters preserve semantic controls and isolate facial motion from body geometry',async({page})=>{
+ await page.evaluate(async()=>{await openHuman()});
+ const result=await page.evaluate(()=>{
+  const o=objs[0],profile=characterRigProfile(o),fit=faceFit(o),neutral=skinnedVertices(o);
+  o.captureFacePreview={jawOpen:1,mouthSmileLeft:.8,eyeLookOutLeft:.5,browInnerUp:.7};
+  let active=skinnedVertices(o),bodyMax=0,headMax=0;
+  for(let i=0;i<o.vertices.length;i++){let d=Math.hypot(...V(neutral[i],active[i]));if(o.vertices[i][1]<fit.lip[1]-.13*o.human.height)bodyMax=Math.max(bodyMax,d);else headMax=Math.max(headMax,d)}
+  let invalid=false;try{registerCharacterRigProfile('invalid',{vertexCount:1,headBone:'head',anchors:{upperLip:5}})}catch(e){invalid=true}
+  let unknown=characterRigProfile({...o,human:{...o.human,rigProfile:'unknown'}})===null;
+  let wrongMesh=characterRigProfile({...o,vertices:o.vertices.slice(1)})===null;
+  let faces=[];facialAnatomy(o,(p,col)=>faces.push({p,col}));
+  return {anchors:profile.anchors.upperSeam===521,invalid,unknown,wrongMesh,bodyMax,headMax,finite:faces.every(f=>f.p.flat().every(Number.isFinite)),toothFaces:faces.filter(f=>['#e5d9bd','#eee3ca'].includes(f.col)).length}
+ });
+ expect(result.anchors&&result.invalid&&result.unknown&&result.wrongMesh&&result.finite).toBe(true);
+ expect(result.bodyMax).toBeLessThan(1e-8);expect(result.headMax).toBeGreaterThan(.015);expect(result.toothFaces).toBeGreaterThan(1000);
+});
