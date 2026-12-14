@@ -454,3 +454,24 @@ test('head lab validates authored targets, fits reference and preserves current 
  await page.getByRole('button',{name:'Fit imported head to reference',exact:true}).click();
  expect(await page.evaluate(()=>headLabState(objs[0]).fit.after)).toBeLessThan(data.initial*.15);
 });
+
+
+test('bundled head bakes reusable morphs and preserves body, with neutral-relative calibration',async({page})=>{
+ await page.evaluate(async()=>{await openHuman()});
+ await page.getByRole('button',{name:'Face',exact:true}).click();
+ await page.getByRole('button',{name:'Use bundled head · bake rig',exact:true}).click();
+ const result=await page.evaluate(()=>{
+  let o=objs[0],state=headLabState(o),a=state.asset;
+  if(!a)return {loaded:false};
+  let before=JSON.stringify(o.vertices),l=a.vertices[a.landmarks[33]],r=a.vertices[a.landmarks[263]],s=r[0]-l[0],cx=(l[0]+r[0])/2,cy=(l[1]+r[1])/2;
+  let neutral=[],expr=[];for(let [id,i] of Object.entries(a.landmarks)){let p=a.vertices[i],q=headAssetVertex(a,i,{jawOpen:.65});neutral[id]=[(p[0]-cx)/s+.025,(p[1]-cy)/s-.035];expr[id]=[(q[0]-cx)/s+.025,(q[1]-cy)/s-.035]}
+  let calibrated=headReferenceTarget(a,expr,neutral),fit=fitHeadReference(a,calibrated,{jawOpen:.2});
+  let finite=headAssetPositions(a,{jawOpen:1,mouthSmileLeft:.5}).every(p=>p.every(Number.isFinite));
+  return {loaded:true,active:state.active,builtin:state.builtin,verts:a.vertices.length,body:o.vertices.length,targets:Object.keys(a.targets).length,anchors:Object.keys(a.landmarks).length,unchanged:before===JSON.stringify(o.vertices),finite,initial:fit.before,final:fit.after};
+ });
+ expect(result.loaded&&result.active&&result.builtin&&result.unchanged&&result.finite).toBe(true);
+ expect(result.verts).toBeGreaterThan(100);expect(result.verts).toBeLessThan(result.body);expect(result.targets).toBeGreaterThan(25);expect(result.anchors).toBeGreaterThanOrEqual(12);
+ expect(result.final).toBeLessThan(result.initial);
+ await page.getByRole('button',{name:'Compare original head',exact:true}).click();
+ expect(await page.evaluate(()=>headLabState(objs[0]).active)).toBe(false);
+});
