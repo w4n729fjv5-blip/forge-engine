@@ -121,7 +121,7 @@ test('full motion capture retargets, loops and plays in Babylon',async({page,bro
  if(browserName==='chromium'){
    await expect(page.locator('#renderer')).toHaveText('Renderer: Babylon GPU');
    await page.waitForFunction(()=>[...bab.entries.values()].some(e=>e.nativeGroup?.targetedAnimations.length>0));
-   const poses=await page.evaluate(()=>{let e=[...bab.entries.values()].find(e=>e.nativeGroup),b=e.bones[humanoidProfile(objs[0]).by['l-knee']],g=e.nativeGroup;humanIdle=false;g.goToFrame(0);let a=b.getLocalMatrix().toArray();g.goToFrame(20);let c=b.getLocalMatrix().toArray();return Math.hypot(...a.map((v,i)=>v-c[i]))});
+   const poses=await page.evaluate(()=>{let e=[...bab.entries.values()].find(e=>e.nativeGroup),b=e.bones[humanoidProfile(objs[0]).by['l-knee']],g=e.nativeGroup;humanIdle=false;g.goToFrame(0);let a=Array.from(b.getLocalMatrix().toArray());g.goToFrame(20);let c=Array.from(b.getLocalMatrix().toArray());return Math.hypot(...a.map((v,i)=>v-c[i]))});
    expect(poses).toBeGreaterThan(.001);
  }
  expect(errors).toEqual([]);
