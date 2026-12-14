@@ -1,8 +1,11 @@
 import { test, expect } from '@playwright/test';
 import { readFileSync } from 'node:fs';
+const babylon = readFileSync('node_modules/babylonjs/babylon.js');
 const html = readFileSync('index.html','utf8');
 test.beforeEach(async ({page}) => {
   await page.route('http://forge.test/', route => route.fulfill({contentType:'text/html',body:html}));
+  await page.route('https://cdn.jsdelivr.net/npm/babylonjs@8.0.0/babylon.js', route => route.fulfill({contentType:'application/javascript',body:babylon}));
+  await page.route('http://forge.test/assets/*.json', route => route.fulfill({contentType:'application/json',body:readFileSync('assets/'+new URL(route.request().url()).pathname.split('/').pop())}));
   await page.goto('http://forge.test/');
   await page.locator('#view').waitFor();
 });
@@ -58,7 +61,7 @@ test('GPU rendering and CPU fallback preserve terrain picking', async ({page})=>
   expect(result.hit).toBe(true);
   expect(result.depth).toBe(true);
   if(result.gpu){
-    await page.evaluate(()=>{gpuWanted=false;invalidate()});
+    await page.evaluate(()=>{forceCPUForDiagnostics()});
     await expect(page.locator('#renderer')).toHaveText('Renderer: CPU');
     await page.waitForFunction(()=>!gpuActive && depthBuffer?.some(v=>v>0));
     expect(await page.evaluate(()=>hit(...project([0,0,2]))===objs.find(o=>o.type==='ground').id)).toBe(true);
@@ -71,4 +74,32 @@ test('automatically falls back when WebGL2 is unavailable',async ({page})=>{
  await expect(page.locator('#renderer')).toHaveText('Renderer: CPU');
  await page.waitForFunction(()=>depthBuffer?.some(v=>v>0));
  expect(await page.evaluate(()=>hit(...project([0,0,2]))===objs.find(o=>o.type==='ground').id)).toBe(true);
+});
+
+test('Babylon initializes and preserves terrain picking', async ({page,browserName})=>{
+  await page.waitForFunction(()=>window.BABYLON && (babActive || babFailed || !gpuWanted));
+  if(browserName==='chromium'){
+    await expect(page.locator('#renderer')).toHaveText('Renderer: Babylon GPU',{timeout:15000});
+  }
+  expect(await page.evaluate(()=>hit(...project([0,0,2]))===objs.find(o=>o.type==='ground').id)).toBe(true);
+});
+test('human rig bends and can be selected as a playable character',async({page})=>{
+  const errors=[];page.on('pageerror',e=>errors.push(e.message));
+  await page.evaluate(async()=>{await openHuman()});
+  await expect(page.locator('#studioTitle')).toHaveText('Character Studio');
+  const bends=await page.evaluate(()=>{
+    let o=objs[0],p=humanoidProfile(o),b=p.by;
+    bendTest(o,0);let a=rigMatrices(o.rig);
+    bendTest(o,1);let c=rigMatrices(o.rig);
+    return ['l-knee','l-elbow','r-knee','r-elbow'].map(k=>({finite:c[b[k]].every(Number.isFinite),delta:Math.hypot(...c[b[k]].map((v,i)=>v-a[b[k]][i]))}));
+  });
+  for(const b of bends){expect(b.finite).toBe(true);expect(b.delta).toBeGreaterThan(.05)}
+  await page.evaluate(()=>{let o=clone(objs[0]);closeStudio(false);o.id=next++;o.pos=[2,0,2];o.isPlayer=true;objs.push(o);refresh();togglePlay()});
+  await expect(page.locator('body')).toHaveClass(/playing/);
+  expect(await page.evaluate(()=>!!playerModel?.human&&player.x===2&&player.z===2)).toBe(true);
+  await page.keyboard.down('w');
+  await page.waitForFunction(()=>Math.hypot(player.x-2,player.z-2)>.1);
+  await page.keyboard.up('w');
+  await page.evaluate(()=>togglePlay());
+  expect(errors).toEqual([]);
 });
