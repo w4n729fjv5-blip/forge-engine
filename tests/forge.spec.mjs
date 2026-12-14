@@ -475,3 +475,19 @@ test('bundled head bakes reusable morphs and preserves body, with neutral-relati
  await page.getByRole('button',{name:'Compare original head',exact:true}).click();
  expect(await page.evaluate(()=>headLabState(objs[0]).active)).toBe(false);
 });
+
+
+test('CC0 facial shape pack drives both body mesh and baked head in matching topology',async({page})=>{
+ await page.evaluate(async()=>{await openHuman()});
+ const data=await page.evaluate(()=>{
+  let o=objs[0],out=[];
+  for(let sex of ['Male','Female']){
+   o.human.sex=sex;humanRebuild(o);let f=faceFit(o),d=modelFacialDelta(o,f.lowerSeam,'jawOpen'),u=modelFacialDelta(o,f.lip,'jawOpen'),source=faceUnitPack.get('jawOpen').get(678),blink=modelFacialDelta(o,f.upperLid,'eyeBlinkLeft'),bake=bakeBundledHead(o),p=bake.targets.jawOpen[bake.landmarks[14]];
+   out.push({sex,units:faceUnitPack.size,d,u,blink,p,source,lowerMatch:Math.abs(p[1]-d[1]/o.human.height)<1e-8,finite:headAssetPositions(bake,{jawOpen:.6,mouthSmileLeft:.7}).every(v=>v.every(Number.isFinite))});
+  }
+  let rejected=false;try{parseFaceUnits({format:'forge-face-units-1',vertexCount:13380,targets:{jawOpen:[[20000,0,0,0]]}})}catch(e){rejected=true}
+  return {out,rejected};
+ });
+ expect(data.rejected).toBe(true);
+ for(let v of data.out){expect(v.units).toBe(6);expect(v.d[1]).toBeLessThan(-.025);expect(Math.abs(v.u[1])).toBeLessThan(.002);expect(v.blink[1]).toBeLessThan(-.008);expect(v.lowerMatch&&v.finite).toBe(true);expect(v.source[1]).toBeCloseTo(-.035717,5)}
+});
