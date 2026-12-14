@@ -115,7 +115,7 @@ test('full motion capture retargets, loops and plays in Babylon',async({page,bro
    const delta=k=>Math.max(...c.frames.map(f=>Math.hypot(...f[k].q.map((v,n)=>v-c.frames[0][k].q[n]))));
    return {count:c.frames.length,finite:c.frames.every(f=>f.every(n=>n.q.every(Number.isFinite)&&n.t.every(Number.isFinite)&&Math.abs(Math.hypot(...n.q)-1)<.001)),loop:JSON.stringify(c.frames[0])===JSON.stringify(c.frames.at(-1)),knee:delta(i),elbow:delta(j),cached:c===nativeWalkFrames(o)};
  });
- expect(result.count).toBe(66);expect(result.finite).toBe(true);expect(result.loop).toBe(true);expect(result.knee).toBeGreaterThan(.01);expect(result.elbow).toBeGreaterThan(.01);expect(result.cached).toBe(true);
+ expect(result.count).toBe(68);expect(result.finite).toBe(true);expect(result.loop).toBe(true);expect(result.knee).toBeGreaterThan(.01);expect(result.elbow).toBeGreaterThan(.01);expect(result.cached).toBe(true);
  await page.evaluate(()=>{humanClip='Native walk';humanIdle=true;humanIdleTime=0;invalidate()});
  await page.waitForFunction(()=>humanIdleTime>.2);
  if(browserName==='chromium'){
@@ -125,4 +125,21 @@ test('full motion capture retargets, loops and plays in Babylon',async({page,bro
    expect(poses).toBeGreaterThan(.001);
  }
  expect(errors).toEqual([]);
+});
+
+test('native walk seam has bounded pose and velocity changes',async({page})=>{
+ await page.waitForFunction(()=>fullWalk!==null);
+ await page.evaluate(async()=>{await openHuman()});
+ const result=await page.evaluate(()=>{
+   let f=nativeWalkFrames(objs[0]).frames,n=f.length-1;
+   const angle=(a,b)=>2*Math.acos(Math.min(1,Math.abs(a.reduce((s,v,i)=>s+v*b[i],0))));
+   const step=(i,j)=>Math.max(...f[i].map((v,k)=>angle(v.q,f[j][k].q)));
+   const internal=Array.from({length:n-2},(_,i)=>step(i+1,i+2));
+   let a=step(n-1,n),b=step(0,1);
+   return {seam:Math.max(a,b),velocityChange:Math.abs(a-b),internal:Math.max(...internal),rootJump:Math.abs(f[n-1][0].t[1]-f[0][0].t[1])};
+ });
+ expect(result.seam).toBeLessThan(.22);
+ expect(result.velocityChange).toBeLessThan(.10);
+ expect(result.seam).toBeLessThanOrEqual(result.internal+.02);
+ expect(result.rootJump).toBeLessThan(.015);
 });
