@@ -206,7 +206,7 @@ function facialTargets(g,e,o){if(!o.human)return;let B=g.B,mesh=e.mesh;
  mesh.updateVerticesData(B.VertexBuffer.PositionKind,out,true,false);
  // Update local face normals from the deformed triangles, retaining original body normals.
  let normals=new Float32Array(e.faceNormalBase);
- if(weights.some(v=>v>.0001)){let fresh=new Float32Array(out.length);B.VertexData.ComputeNormals(out,mesh.getIndices(),fresh);for(let j=0;j<out.length;j+=3)if(Math.hypot(out[j]-e.faceBase[j],out[j+1]-e.faceBase[j+1],out[j+2]-e.faceBase[j+2])>.0001)normals.set(fresh.subarray(j,j+3),j)}
+ if(weights.some(v=>v>.0001)){let fresh=new Float32Array(out.length);B.VertexData.ComputeNormals(out,mesh.getIndices(),fresh);for(let j=0;j<out.length;j+=3)if(Math.hypot(out[j]-e.faceBase[j],out[j+1]-e.faceBase[j+1],out[j+2]-e.faceBase[j+2])>.0001){let sign=dot(Array.from(fresh.subarray(j,j+3)),Array.from(e.faceNormalBase.subarray(j,j+3)))<0?-1:1;for(let k=0;k<3;k++)normals[j+k]=fresh[j+k]*sign}}
  mesh.updateVerticesData(B.VertexBuffer.NormalKind,normals,false,false);e.faceSignature=sig;
 }
 function skinnedVertices(o){let r=o.rig;if(!r)return o.vertices;let world=rigMatrices(r),mat=r.joints.map((j,i)=>mMul(world[j],r.inverse[i]));return o.vertices.map((p,i)=>{p=facialVertex(o,p);let v=[0,0,0],sum=0;for(let k=0;k<4;k++){let w=r.weights[i][k],m=mat[r.indices[i][k]];if(w<=0||!m)continue;let q=mPoint(m,p);for(let j=0;j<3;j++)v[j]+=w*q[j];sum+=w}return sum?v.map(x=>x/sum):p})}
@@ -311,7 +311,7 @@ async function analyzeCapture(file,o,withFace,onProgress){
      const p=models.pose.detectForVideo(video,i*1000/captureFps),land=p.worldLandmarks?.[0];
      let body=land?.length===33?land.map(v=>[v.x,-v.y,-v.z,clamp(v.visibility??1,0,1)]):null;
      if(!body||!body.every(v=>v.every(Number.isFinite))||[11,12,23,24].some(k=>body[k][3]<.4)){missing++;body=prev?prev.map(v=>v.slice()):null}
-     let face={};if(models.face){let f=models.face.detectForVideo(video,i*1000/captureFps);for(let v of f.faceBlendshapes?.[0]?.categories||[])face[v.categoryName]=v.score}
+     let face={};if(models.face){let f=models.face.detectForVideo(video,i*1000/captureFps);for(let v of f.faceBlendshapes?.[0]?.categories||[])face[v.categoryName]=v.score;if(!Object.keys(face).length&&frames.length&&Object.keys(frames.at(-1).face).length)face={...frames.at(-1).face}}
      let hands={},hr=models.hand.detectForVideo(video,i*1000/captureFps);for(let j=0;j<(hr.worldLandmarks||[]).length;j++){let label=hr.handedness?.[j]?.[0]?.categoryName,side=label==='Left'?'l':label==='Right'?'r':null;let wrist=hr.landmarks?.[j]?.[0],pose2=p.landmarks?.[0];if(wrist&&pose2){let dist=k=>Math.hypot(wrist.x-pose2[k].x,wrist.y-pose2[k].y);if(Math.min(dist(15),dist(16))<.15)side=dist(15)<dist(16)?'l':'r'}if(side)hands[side]=hr.worldLandmarks[j].map(v=>[v.x,-v.y,-v.z]);}frames.push({body,face,hands});if(body)prev=body;
      onProgress('Analyzing '+(i+1)+' / '+count+' frames');
      await new Promise(resolve=>setTimeout(resolve,0));
