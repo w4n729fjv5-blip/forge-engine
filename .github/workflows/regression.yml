@@ -1,0 +1,20 @@
+name: Forge regression tests
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-save --ignore-scripts @playwright/test@1.51.1
+      - run: npx playwright install --with-deps chromium webkit
+      - run: npx playwright test --browser=chromium && npx playwright test --browser=webkit
