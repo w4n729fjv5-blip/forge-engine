@@ -1,0 +1,49 @@
+import { test, expect } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+const html = readFileSync('index.html','utf8');
+test.beforeEach(async ({page}) => {
+  await page.route('http://forge.test/', route => route.fulfill({contentType:'text/html',body:html}));
+  await page.goto('http://forge.test/');
+  await page.locator('#view').waitFor();
+});
+test('editor loads without uncaught errors and supports add, undo, redo and play', async ({page}) => {
+  const errors=[]; page.on('pageerror',e=>errors.push(e.message));
+  await page.reload();
+  await expect(page.locator('#hierarchy button')).toHaveCount(5);
+  await page.locator('#addCube').click();
+  await expect(page.locator('#hierarchy button')).toHaveCount(6);
+  await page.locator('#undo').click();
+  await expect(page.locator('#hierarchy button')).toHaveCount(5);
+  await page.locator('#redo').click();
+  await expect(page.locator('#hierarchy button')).toHaveCount(6);
+  await page.locator('#play').click();
+  await expect(page.locator('body')).toHaveClass(/playing/);
+  await page.locator('#play').click();
+  await expect(page.locator('body')).not.toHaveClass(/playing/);
+  expect(errors).toEqual([]);
+});
+test('terrain controls, persistence and depth buffer', async ({page}) => {
+  await page.locator('#terrain').click();
+  await expect(page.locator('#brushPanel')).toBeVisible();
+  await page.waitForFunction(()=>typeof depthBuffer!=='undefined' && depthBuffer?.some(v=>v>0));
+  const result=await page.evaluate(()=>{
+    const g=objs.find(o=>o.type==='ground');
+    const p=project([0,g.pos[1]+g.scale[1]/2,2]);
+    if(!p || hit(p[0],p[1])!==g.id) return {visible:false};
+    const before=topAt(0,2,100);
+    sculpt(g,p,0);
+    const after=topAt(0,2,100);
+    refresh();
+    const saved=JSON.parse(localStorage.getItem('forge-v1')).find(o=>o.id===g.id);
+    return {visible:true,raised:after>before,saved:saved.heights?.length===625};
+  });
+  expect(result).toEqual({visible:true,raised:true,saved:true});
+});
+test('grid snapping preserves selected object and step', async ({page})=>{
+  await page.locator('#hierarchy button').nth(2).click();
+  await page.locator('#move').click();
+  await page.locator('#snapGrid').click();
+  await page.locator('#snapStep').selectOption('0.5');
+  expect(await page.evaluate(()=>snapPosition(.76))).toBe(1);
+  expect(await page.evaluate(()=>gizmoAxes(objs.find(o=>o.id===selected)).length)).toBeGreaterThan(0);
+});
