@@ -379,3 +379,13 @@ test('face presets change visible canvas pixels and target actual mouth and eyel
  await page.getByRole('button',{name:'Blink',exact:true}).click();
  expect(await page.evaluate(()=>objs[0].captureFacePreview.eyeBlinkLeft)).toBe(1);
 });
+
+test('facial targets track actual male and female lids and preserve upper lip',async({page})=>{
+ await page.evaluate(async()=>{await openHuman()});
+ const data=await page.evaluate(()=>{
+  let o=objs[0],out=[];
+  for(let sex of ['Male','Female']){o.human.sex=sex;humanRebuild(o);let f=faceFit(o),lo=facialDelta(o,f.lower,'jawOpen'),up=facialDelta(o,f.upper,'jawOpen'),ul=facialDelta(o,f.upperLid,'eyeBlinkLeft'),ll=facialDelta(o,f.lowerLid,'eyeBlinkLeft'),other=facialDelta(o,[-f.upperLid[0],f.upperLid[1],f.upperLid[2]],'eyeBlinkLeft');out.push({lo:lo[1],up:up[1],ul:ul[1],ll:ll[1],other:other[1]})}
+  invalidate();return out
+ });
+ for(let v of data){expect(v.lo).toBeLessThan(-.015);expect(Math.abs(v.up)).toBeLessThan(.005);expect(v.ul).toBeLessThan(-.003);expect(v.ll).toBeGreaterThan(0);expect(Math.abs(v.other)).toBeLessThan(.00001)}
+});
