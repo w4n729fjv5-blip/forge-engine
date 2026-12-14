@@ -268,3 +268,16 @@ test('captured walk includes pelvis, waist and shoulder girdle articulation',asy
  expect(result.finite).toBe(true);
  expect(result.pelvis).toBeGreaterThan(.04);expect(result.waist).toBeGreaterThan(.01);expect(result.chest).toBeGreaterThan(.01);expect(result.shoulders).toBeGreaterThan(.0001);
 });
+
+test('idle holds upright pelvis and planted feet throughout capture and blend',async({page})=>{
+ await page.waitForFunction(()=>fullWalk&&extraNativeClips.idle&&extraNativeClips.run);
+ await page.evaluate(async()=>{await openHuman()});
+ const result=await page.evaluate(()=>{
+ const o=objs[0],p=humanoidProfile(o),b=p.by,c=nativeWalkFrames(o,'idle'),ids=['pelvis','l-knee','r-knee','l-ankle','r-ankle','l-foot-1','r-foot-1'].map(n=>b[n]);let error=0,upper=0;
+ for(let i=0;i<c.frames.length;i+=4){nativePreviewPose(o,i/c.fps,'idle');let w=rigMatrices(o.rig);for(let k of ids)error=Math.max(error,Math.hypot(...V(mPoint(w[k],[0,0,0]),p.points[k])));upper=Math.max(upper,Math.abs(o.rig.nodes[b['spine-2']].motionRotation[0]));}
+ for(let j=0;j<240;j++)nativeBlendPreview(o,j/60,1/60,j<60?1.45:0);
+ let w=rigMatrices(o.rig),settled=Math.max(...ids.map(k=>Math.hypot(...V(mPoint(w[k],[0,0,0]),p.points[k]))));
+ return {error,upper,settled,speed:previewBlendStates.get(o).speed};
+ });
+ expect(result.error).toBeLessThan(.00001);expect(result.settled).toBeLessThan(.00001);expect(result.speed).toBe(0);expect(result.upper).toBeGreaterThan(.001);
+});
