@@ -64,8 +64,19 @@ function poseAt(index){let f=d.frames[index],w=bvhWorld(d,f),pos=k=>mPoint(w[sou
  const pelvisQ=orientation('Hips'),lumbarQ=orientation('LowerBack'),midQ=orientation('Spine'),chestQ=orientation('Spine1');
  const blendQ=(a,b,u)=>mixNativePose([{q:a,t:[0,0,0]}],[{q:b,t:[0,0,0]}],u)[0].q;
  for(let [name,q] of [['pelvis',pelvisQ],['spine-4',blendQ(pelvisQ,lumbarQ,.5)],['spine-3',lumbarQ],['spine-2',midQ],['spine-1',chestQ],['neck',orientation('Neck1')]])hWorldOrientation(r,p.by[name],q);
- // Retarget the captured clavicle movement as small shoulder-root offsets.
- for(let side of ['l','r']){let z=side==='l'?'Left':'Right',chest=w[source.Spine1],refChest=base[source.Spine1],local=hInvDir(chest,V(pos(z+'Arm'),pos('Spine1'))),refLocal=hInvDir(refChest,V(mPoint(base[source[z+'Arm']],[0,0,0]),mPoint(refChest,[0,0,0]))),delta=hScale(V(local,refLocal),scale),n=r.nodes[p.by[side+'-shoulder']];n.motionOffset=delta.map(v=>clamp(v,-.035,.035))}
+ // The CMU walking trial has zero clavicle rotation channels. Infer small
+ // scapular excursions from the recorded humerus direction in chest space.
+ // Retain actual clavicle offsets where another capture provides them.
+ for(let side of ['l','r']){
+   let z=side==='l'?'Left':'Right',sign=side==='l'?1:-1,chest=w[source.Spine1],refChest=base[source.Spine1],
+   local=hInvDir(chest,V(pos(z+'Arm'),pos('Spine1'))),
+   refLocal=hInvDir(refChest,V(mPoint(base[source[z+'Arm']],[0,0,0]),mPoint(refChest,[0,0,0]))),
+   delta=hScale(V(local,refLocal),scale),arm=hUnit(hInvDir(chest,V(pos(z+'ForeArm'),pos(z+'Arm')))),
+   // Shoulder protraction follows the arm swing; elevation follows lateral arm lift.
+   inferred=[sign*.003*Math.abs(arm[2]),.009*clamp(sign*arm[0],0,1),.014*arm[2]],
+   n=r.nodes[p.by[side+'-shoulder']];
+   n.motionOffset=hAdd(delta,inferred).map(v=>clamp(v,-.035,.035))
+ }
 for(let [a,b,c,e] of [...['l','r'].flatMap(side=>{let z=side==='l'?'Left':'Right';return [['shoulder','elbow','Arm','ForeArm'],['elbow','hand','ForeArm','Hand'],['upper-leg','knee','UpLeg','Leg'],['knee','ankle','Leg','Foot'],['ankle','foot-1','Foot','ToeBase']].map(([a,b,c,e])=>[side+'-'+a,side+'-'+b,z+c,z+e])})]){let ai=p.by[a],bi=p.by[b];if(r.nodes[bi].parent!==ai)continue;let world=rigMatrices(r),origin=mPoint(world[ai],[0,0,0]);hAim(r,ai,bi,hAdd(origin,dir(c,e)))}
 let headForward=mPoint(mTRS({rotation:orientation('Head')}),[0,0,1],0);hLevelHead(r,clamp(-Math.asin(clamp(headForward[1],-1,1))*180/Math.PI,1,5),clamp(Math.atan2(headForward[0],headForward[2])*180/Math.PI,kind==='idle'?-9:-5,kind==='idle'?9:5));return r.nodes.map(n=>({q:n.motionRotation||[0,0,0,1],t:n.motionOffset||[0,0,0]}))}for(let j=0;j<count;j+=2){let seam=j<overlap?j:j>=count-overlap?j-count:null;if(seam===null){frames.push(poseAt(first+j));continue}let a=poseAt(first+count+seam),b=poseAt(first+seam),u=(seam+overlap)/(2*overlap),w=u*u*(3-2*u);frames.push(a.map((v,i)=>{let q=b[i].q,sign=v.q.reduce((sum,x,k)=>sum+x*q[k],0)<0?-1:1;return {q:hUnit(hMix(v.q,q.map(x=>x*sign),w)),t:hMix(v.t,b[i].t,w)}}))}frames.push(frames[0]);cached={frames,fps:60,duration:count/120};cache.set(o.rig.inverse,cached);return cached}
 function mixNativePose(a,b,u){return a.map((v,j)=>{let q=b[j].q,sign=v.q.reduce((sum,x,k)=>sum+x*q[k],0)<0?-1:1;return {q:hUnit(hMix(v.q,q.map(x=>x*sign),u)),t:hMix(v.t,b[j].t,u)}})}
