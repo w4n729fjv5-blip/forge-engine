@@ -185,3 +185,25 @@ test('ground correction preserves captured gait rather than replacing it',async(
  expect(result.max).toBeLessThan(1.5);
  expect(result.ankle).toBeLessThan(.001);
 });
+
+test('native idle and run loop and locomotion preview blends continuously',async({page})=>{
+ await page.waitForFunction(()=>fullWalk&&extraNativeClips.run&&extraNativeClips.idle);
+ await page.evaluate(async()=>{await openHuman()});
+ const result=await page.evaluate(()=>{
+  const o=objs[0],p=humanoidProfile(o),i=p.by['l-knee'],idle=nativeWalkFrames(o,'idle'),run=nativeWalkFrames(o,'run'),walk=nativeWalkFrames(o);
+  const valid=c=>c.frames.every(f=>f.every(n=>n.q.every(Number.isFinite)&&n.t.every(Number.isFinite)&&Math.abs(Math.hypot(...n.q)-1)<.001))&&JSON.stringify(c.frames[0])===JSON.stringify(c.frames.at(-1));
+  const angle=(a,b)=>2*Math.acos(Math.min(1,Math.abs(a.reduce((s,x,k)=>s+x*b[k],0))));
+  let speed=[],maxStep=0,prev=null;
+  for(let j=0;j<180;j++){nativeBlendPreview(o,j/60,1/60,j<60?0:j<120?1.45:3.6);let q=o.rig.nodes[i].motionRotation.slice();if(prev)maxStep=Math.max(maxStep,angle(prev,q));prev=q;if(j%60===59)speed.push(previewBlendStates.get(o).speed)}
+  return {idle:valid(idle),run:valid(run),walk:valid(walk),speed,maxStep,runDuration:run.duration,walkDuration:walk.duration};
+ });
+ expect(result.idle&&result.run&&result.walk).toBe(true);
+ expect(result.speed[0]).toBeLessThan(.01);expect(result.speed[1]).toBeGreaterThan(1.4);expect(result.speed[2]).toBeGreaterThan(3.5);
+ expect(result.runDuration).toBeLessThan(result.walkDuration);
+ expect(result.maxStep).toBeLessThan(.8);
+ await page.evaluate(()=>{humanClip='Locomotion blend';renderUI()});
+ await expect(page.getByRole('slider',{name:'Locomotion speed'})).toBeVisible();
+ await page.getByRole('button',{name:'Run',exact:true}).click();
+ await expect(page.getByRole('slider',{name:'Locomotion speed'})).toHaveValue('3.6');
+ await page.waitForFunction(()=>humanIdleTime>.2);
+});
