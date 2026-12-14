@@ -320,7 +320,7 @@ test('animation library saves clips, blends timeline poses and retains face and 
   capturePreview(o,0);let p=humanoidProfile(o),q=o.rig.nodes[p.by['l-finger-3-2']].motionRotation,angle=2*Math.acos(Math.min(1,Math.abs(q[3])));
   let id=saveCaptureToLibrary(o);o.animationSequence=[{id:'native-idle',length:2,blend:0},{id,length:1,blend:.4}];
   let layout=sequenceLayout(o);sequencePreview(o,1.8);let face=o.captureFacePreview.jawOpen;
-  let saved=validate([o])[0],delta=facialDelta(o,[0,1.617,.126],'jawOpen');
+  let saved=validate([o])[0],delta=facialDelta(o,faceFit(o).lower,'jawOpen');
   humanTab='Animations';humanIdle=false;renderUI();invalidate();
   return {angle,face,duration:sequenceDuration(o),overlap:layout[1].overlap,library:saved.animationLibrary.length,hands:saved.animationLibrary[0].clip.frames[0].hands.l.length,delta:delta[1],finite:rigMatrices(o.rig).every(m=>m.every(Number.isFinite))};
  });
@@ -359,4 +359,23 @@ test('relaxed locomotion idle crosses arms and holds asymmetric stance',async({p
  return {offset:root[0]-p.points[b.pelvis][0],cross:l[0]<chest[0]&&r[0]>chest[0],drift,loop:JSON.stringify(c.frames[0])===JSON.stringify(c.frames.at(-1))};
  });
  expect(result.offset).toBeLessThan(-.03);expect(result.cross).toBe(true);expect(result.drift).toBeLessThan(.00001);expect(result.loop).toBe(true);
+});
+
+test('face presets change visible canvas pixels and target actual mouth and eyelids',async({page})=>{
+ await page.evaluate(async()=>{await openHuman()});
+ await page.getByRole('button',{name:'Face',exact:true}).click();
+ await page.waitForFunction(()=>gpuActive||depthBuffer?.some(v=>v>0));
+ await page.getByRole('button',{name:'Neutral',exact:true}).click();
+ await page.evaluate(()=>{invalidate();draw();window.neutralPixels=ctx.getImageData(0,0,cv.width,cv.height).data});
+ await page.getByRole('button',{name:'Open mouth',exact:true}).click();
+ await page.waitForFunction(()=>{let a=window.neutralPixels,b=ctx.getImageData(0,0,cv.width,cv.height).data;if(!a||a.length!==b.length)return false;let changed=0;for(let i=0;i<a.length;i+=4)if(Math.abs(a[i]-b[i])+Math.abs(a[i+1]-b[i+1])+Math.abs(a[i+2]-b[i+2])>20)changed++;return changed>100});
+ let result=await page.evaluate(()=>{
+  let o=objs[0],fit=faceFit(o),lower=facialDelta(o,fit.lower,'jawOpen'),upper=facialDelta(o,fit.upper,'jawOpen'),eye=facialDelta(o,[fit.eyeX,fit.eyeY+.008,fit.eyeZ],'eyeBlinkLeft');
+  return {lower:lower[1],upper:upper[1],eye:eye[1],value:o.captureFacePreview.jawOpen,colors:new Set(o.faceColors).size};
+ });
+ expect(result.lower).toBeLessThan(-.015);expect(Math.abs(result.upper)).toBeLessThan(.005);expect(result.eye).toBeLessThan(-.005);expect(result.value).toBe(1);expect(result.colors).toBeGreaterThan(3);
+ await page.getByRole('button',{name:'Smile',exact:true}).click();
+ expect(await page.evaluate(()=>objs[0].captureFacePreview.mouthSmileLeft)).toBe(1);
+ await page.getByRole('button',{name:'Blink',exact:true}).click();
+ expect(await page.evaluate(()=>objs[0].captureFacePreview.eyeBlinkLeft)).toBe(1);
 });
