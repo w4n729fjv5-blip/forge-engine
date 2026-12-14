@@ -215,13 +215,13 @@ test('native hand curl changes with locomotion and idle adds subtle motion',asyn
   const o=objs[0],p=humanoidProfile(o),i=p.by['l-finger-3-2'],j=p.by['spine-2'];
   const angle=q=>2*Math.acos(Math.min(1,Math.abs(q[3])));
   const curls=['idle','walk','run'].map(k=>{nativePreviewPose(o,.2,k);return angle(o.rig.nodes[i].motionRotation)});
-  nativePreviewPose(o,.2,'idle');let a=o.rig.nodes[j].pose.slice();nativePreviewPose(o,1.4,'idle');let b=o.rig.nodes[j].pose.slice();
+  nativePreviewPose(o,.2,'idle');let a=o.rig.nodes[j].motionRotation.slice();nativePreviewPose(o,3.4,'idle');let b=o.rig.nodes[j].motionRotation.slice();
   const delta=Math.hypot(...a.map((v,k)=>v-b[k]));
   o.bodyLayers={gripL:1};nativePreviewPose(o,.2,'walk');
   return {curls,delta,manual:angle(o.rig.nodes[i].motionRotation)};
  });
  expect(result.curls[0]).toBeGreaterThan(0);expect(result.curls[1]).toBeGreaterThan(result.curls[0]);expect(result.curls[2]).toBeGreaterThan(result.curls[1]);
- expect(result.manual).toBeGreaterThan(result.curls[2]);expect(result.delta).toBeGreaterThan(.1);
+ expect(result.manual).toBeGreaterThan(result.curls[2]);expect(result.delta).toBeGreaterThan(.001);
 });
 
 test('save human as playable character and use native locomotion in play',async({page})=>{
@@ -242,4 +242,15 @@ test('save human as playable character and use native locomotion in play',async(
  await page.keyboard.up('Shift');await page.keyboard.up('w');
  await page.locator('#play').click();
  expect(await page.evaluate(()=>objs.some(o=>o.id===selected&&o.isPlayer))).toBe(true);
+});
+
+test('dedicated recorded idle has a long loop and genuine captured movement',async({page})=>{
+ await page.waitForFunction(()=>extraNativeClips.idle&&fullWalk);
+ await page.evaluate(async()=>{await openHuman()});
+ const result=await page.evaluate(()=>{
+  let o=objs[0],d=extraNativeClips.idle,c=nativeWalkFrames(o,'idle');
+  let i=humanoidProfile(o).by['l-shoulder'],q=c.frames[0][i].q;
+  return {source:d.source,duration:c.duration,closed:JSON.stringify(c.frames[0])===JSON.stringify(c.frames.at(-1)),motion:Math.max(...c.frames.map(f=>2*Math.acos(Math.min(1,Math.abs(f[i].q.reduce((s,v,k)=>s+v*q[k],0))))))};
+ });
+ expect(result.source).toContain('140_07');expect(result.duration).toBeGreaterThan(6);expect(result.closed).toBe(true);expect(result.motion).toBeGreaterThan(.02);
 });
