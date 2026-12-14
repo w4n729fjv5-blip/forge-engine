@@ -26,3 +26,9 @@ Use the specifically CC-BY-4.0 Open release, not the research-only older release
 3. Implement neutral identity and multiview fitting separately from expression fitting.
 4. Add a head-neck seam, attachment skin weights, material slots and versioned saved head assets; only then enable actual replacement in gameplay.
 5. Retarget existing facial/body animation clips and measure iPad performance. Preserve the legacy head as a fallback.
+
+
+## Bundled model path (0.35)
+The already bundled MakeHuman CC0 model is now supported directly. In Character Studio > Face > Head Asset Lab choose **Use bundled head · bake rig**. This extracts existing head triangles, bakes the procedural skin displacement into reusable morph targets, assigns approximate corresponding landmarks, and previews the head with the existing procedural eye and mouth anatomy. Export the head mesh and targets for reuse. The exported file contains skin geometry and morphs, not the procedural eye/teeth geometry. The original full body and saved character remain unchanged.
+
+For improved expression fitting, upload a neutral frontal reference, select **Use current photo as neutral**, then upload an expressive photograph of the same person at similar angle and lighting. The solver fits the normalized 2D difference between photos to the neutral mesh, reducing identity mismatch. This is still approximate; there is no multiview reconstruction, independent eye/teeth asset export, authored high-detail replacement head, or validated photorealism. The current preview is head-only and not a replacement for the gameplay character.
