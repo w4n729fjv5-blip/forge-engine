@@ -281,3 +281,29 @@ test('idle holds upright pelvis and planted feet throughout capture and blend',a
  });
  expect(result.error).toBeLessThan(.00001);expect(result.settled).toBeLessThan(.00001);expect(result.speed).toBe(0);expect(result.upper).toBeGreaterThan(.001);
 });
+
+test('motion capture editor imports, interprets, scrubs and preserves facial coefficients',async({page})=>{
+ await page.evaluate(async()=>{await openHuman()});
+ await page.getByRole('button',{name:'Motion Capture',exact:true}).click();
+ await expect(page.getByRole('button',{name:'Analyze video',exact:true})).toBeVisible();
+ let result=await page.evaluate(()=>{
+ let o=objs[0],body=Array.from({length:33},()=>[0,0,0,1]);
+ for(let [i,v] of Object.entries({0:[0,.7,.08],7:[.07,.68,0],8:[-.07,.68,0],11:[.2,.45,0],12:[-.2,.45,0],13:[.35,.18,.04],14:[-.35,.18,.04],15:[.4,-.05,.16],16:[-.4,-.05,.16],23:[.12,0,0],24:[-.12,0,0],25:[.12,-.4,.06],26:[-.12,-.4,.06],27:[.12,-.8,0],28:[-.12,-.8,0],31:[.12,-.85,.16],32:[-.12,-.85,.16]}))body[i]=[...v,1];
+ let frames=Array.from({length:25},(_,i)=>{let b=clone(body);b[15][2]+=.15*Math.sin(i/24*Math.PI);return {body:b,face:{jawOpen:i/24,eyeBlinkLeft:.2}}});
+ o.captureClip=validateCapture({format:'forge-capture-1',fps:24,name:'Fixture',frames,loop:false});humanIdleTime=0;
+ capturePreview(o,0);let a=rigMatrices(o.rig),p=humanoidProfile(o);
+ capturePreview(o,.5);let b=rigMatrices(o.rig);
+ let motion=Math.hypot(...a[p.by['l-hand']].map((v,i)=>v-b[p.by['l-hand']][i]));
+ o.captureClip.style='Creature';capturePreview(o,.5);let c=rigMatrices(o.rig);
+ let saved=validate([o])[0].captureClip;
+ let invalid=false;try{validateCapture({...o.captureClip,frames:[]})}catch(e){invalid=true}
+ renderUI();invalidate();
+ return {motion,creature:c[p.by.pelvis][13]<b[p.by.pelvis][13],face:saved.frames[12].face.jawOpen,finite:c.every(m=>m.every(Number.isFinite)),invalid};
+ });
+ expect(result.motion).toBeGreaterThan(.01);expect(result.creature).toBe(true);expect(result.face).toBe(.5);expect(result.finite&&result.invalid).toBe(true);
+ await expect(page.getByRole('slider',{name:'Timeline seconds'})).toBeVisible();
+ await page.getByRole('combobox',{name:'Movement interpretation'}).selectOption('Heavy');
+ expect(await page.evaluate(()=>objs[0].captureClip.style)).toBe('Heavy');
+ await page.getByRole('button',{name:'Play capture preview',exact:true}).click();
+ await page.waitForFunction(()=>humanIdleTime>.2);
+});
