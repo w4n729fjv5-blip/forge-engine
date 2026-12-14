@@ -198,7 +198,8 @@ function facialVertex(o,p){let f=o.captureFacePreview||{},out=p.slice();if(!o.hu
 function humanFaceColor(o,poly){let fit=faceFit(o),p=poly.map(i=>o.vertices[i]),[x,y,z]=[0,1,2].map(k=>p.reduce((a,v)=>a+v[k],0)/p.length),h=o.human.height,[,my,mz]=fit.lip;
  let dx=Math.abs(x),ey=fit.eyeY,ex=fit.eyeX,ez=fit.eyeZ;
  const tint=(color,u)=>{let a=colorRGB(o.human.skin),b=colorRGB(color);return '#'+a.map((v,i)=>Math.round(v+(b[i]-v)*clamp(u,0,1)).toString(16).padStart(2,'0')).join('')};
- if(dx<.028&&Math.abs(y-my)<.014*h&&z<mz-.003&&z>mz-.048)return '#452b2d';
+ // Restrict cavity shading to recessed central geometry, not the visible mouth corners.
+ if(dx<.018&&Math.abs(y-my)<.010*h&&z<mz-.009&&z>mz-.048){let u=Math.exp(-((dx/.015)**2))*clamp((mz-.009-z)/.012,0,1);return tint('#452b2d',.8*u)}
  if(dx<.034&&Math.abs(y-my)<.009*h&&z>mz-.006){let u=Math.exp(-(((y-my)/(.0045*h))**2))*Math.max(0,1-(dx/.036)**4);return tint('#9c6460',.48*u)}
  // Only tint the recessed eye surface; the eyelid rims remain skin.
  if(Math.abs(dx-ex)<.015&&Math.abs(y-ey)<.0045*h&&z<ez-.001&&z>ez-.012){let pupil=Math.hypot((dx-ex)/.0045,(y-ey)/(.0045*h));return pupil<1?'#403830':pupil<1.5?'#655e4d':'#d7d0c5'}
