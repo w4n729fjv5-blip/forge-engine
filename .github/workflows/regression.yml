@@ -8,6 +8,10 @@ permissions:
   contents: read
 jobs:
   browser:
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, webkit]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -17,6 +21,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: npm install --no-save --ignore-scripts @playwright/test@1.51.1
-      - run: npx playwright install --with-deps chromium webkit
-      - run: npx playwright test --browser=chromium && npx playwright test --browser=webkit
+      - run: npm install --no-save --ignore-scripts @playwright/test@1.51.1 babylonjs@8.0.0
+      - run: npx playwright install --with-deps ${{ matrix.browser }}
+      - run: npx playwright test --browser=${{ matrix.browser }}
