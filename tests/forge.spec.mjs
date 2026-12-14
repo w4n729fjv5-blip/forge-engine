@@ -143,3 +143,27 @@ test('native walk seam has bounded pose and velocity changes',async({page})=>{
  expect(result.seam).toBeLessThanOrEqual(result.internal+.02);
  expect(result.rootJump).toBeLessThan(.015);
 });
+
+test('head stays forward in native walk and procedural layers reach Babylon',async({page,browserName})=>{
+ await page.waitForFunction(()=>fullWalk!==null);
+ await page.evaluate(async()=>{await openHuman()});
+ const result=await page.evaluate(()=>{
+   const o=objs[0],p=humanoidProfile(o),i=p.by.head,c=nativeWalkFrames(o);
+   let min=Infinity,max=-Infinity;
+   for(let j=0;j<c.frames.length;j++){
+     nativePreviewPose(o,j/c.fps);
+     let f=mPoint(rigMatrices(o.rig)[i],[0,0,1],0),pitch=-Math.asin(clamp(f[1],-1,1))*180/Math.PI;
+     min=Math.min(min,pitch);max=Math.max(max,pitch);
+   }
+   o.bodyLayers={lookYaw:30};nativePreviewPose(o,.2);let w=rigMatrices(o.rig),f=mPoint(w[i],[0,0,1],0),yaw=Math.atan2(f[0],f[2])*180/Math.PI;
+   humanIdle=false;invalidate();draw();
+   let entry=babActive&&[...bab.entries.values()].find(e=>e.bones),bone=entry?.bones[i],bind=bone?.getBindMatrix().toArray(),expected=o.rig.nodes[i].matrix;
+   let bindError=bone?Math.hypot(...Array.from(bind,(v,k)=>v-expected[k])):null;
+   let localError=bone?Math.hypot(...Array.from(bone.getLocalMatrix().toArray(),(v,k)=>v-BABYLON.Matrix.FromArray(w[i]).multiply(BABYLON.Matrix.FromArray(w[o.rig.nodes[i].parent]).invert()).toArray()[k])):null;
+   return {min,max,yaw,bindError,localError};
+ });
+ expect(result.min).toBeGreaterThanOrEqual(.9);
+ expect(result.max).toBeLessThanOrEqual(5.1);
+ expect(result.yaw).toBeGreaterThan(24);expect(result.yaw).toBeLessThan(36);
+ if(browserName==='chromium'){expect(result.bindError).not.toBeNull();expect(result.bindError).toBeLessThan(.001);expect(result.localError).toBeLessThan(.001)}
+});
