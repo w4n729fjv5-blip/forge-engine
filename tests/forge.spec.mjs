@@ -254,3 +254,17 @@ test('dedicated recorded idle has a long loop and genuine captured movement',asy
  });
  expect(result.source).toContain('140_07');expect(result.duration).toBeGreaterThan(6);expect(result.closed).toBe(true);expect(result.motion).toBeGreaterThan(.02);
 });
+
+test('captured walk includes pelvis, waist and shoulder girdle articulation',async({page})=>{
+ await page.waitForFunction(()=>fullWalk&&extraNativeClips.idle);
+ await page.evaluate(async()=>{await openHuman()});
+ const result=await page.evaluate(()=>{
+  let o=objs[0],p=humanoidProfile(o),c=nativeWalkFrames(o),frames=c.frames;
+  const angle=(a,b)=>2*Math.acos(Math.min(1,Math.abs(a.reduce((s,v,i)=>s+v*b[i],0))));
+  const range=name=>{let i=p.by[name];return Math.max(...frames.map(f=>angle(f[i].q,frames[0][i].q)))};
+  const shift=name=>{let i=p.by[name];return Math.max(...frames.map(f=>Math.hypot(...f[i].t.map((v,k)=>v-frames[0][i].t[k]))))};
+  return {pelvis:range('pelvis'),waist:range('spine-3'),chest:range('spine-1'),shoulders:Math.max(shift('l-shoulder'),shift('r-shoulder')),finite:frames.every(f=>f.every(n=>n.q.every(Number.isFinite)&&n.t.every(Number.isFinite)))};
+ });
+ expect(result.finite).toBe(true);
+ expect(result.pelvis).toBeGreaterThan(.04);expect(result.waist).toBeGreaterThan(.01);expect(result.chest).toBeGreaterThan(.01);expect(result.shoulders).toBeGreaterThan(.0001);
+});
