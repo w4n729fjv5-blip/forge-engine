@@ -167,3 +167,21 @@ test('head stays forward in native walk and procedural layers reach Babylon',asy
  expect(result.yaw).toBeGreaterThan(24);expect(result.yaw).toBeLessThan(36);
  if(browserName==='chromium'){expect(result.bindError).not.toBeNull();expect(result.bindError).toBeLessThan(.001);expect(result.localError).toBeLessThan(.001)}
 });
+
+test('ground correction preserves captured gait rather than replacing it',async({page})=>{
+ await page.waitForFunction(()=>fullWalk!==null);
+ await page.evaluate(async()=>{await openHuman()});
+ const result=await page.evaluate(()=>{
+  const o=objs[0],p=humanoidProfile(o),clip=nativeWalkFrames(o),legs=['l','r'].flatMap(s=>['upper-leg','knee','ankle'].map(k=>p.by[s+'-'+k]));
+  let max=0,ankle=0;
+  for(let j=0;j<clip.frames.length-1;j++){
+    humanFootIK=false;nativePreviewPose(o,j/clip.fps);
+    const a=legs.map(i=>o.rig.nodes[i].motionRotation.slice());
+    humanFootIK=true;nativePreviewPose(o,j/clip.fps);
+    for(let k=0;k<legs.length;k++){const q=o.rig.nodes[legs[k]].motionRotation,d=2*Math.acos(Math.min(1,Math.abs(q.reduce((s,x,i)=>s+x*a[k][i],0))));max=Math.max(max,d);if(k%3===2)ankle=Math.max(ankle,d)}
+  }
+  return {max,ankle};
+ });
+ expect(result.max).toBeLessThan(1.5);
+ expect(result.ankle).toBeLessThan(.001);
+});
