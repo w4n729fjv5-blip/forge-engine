@@ -276,7 +276,7 @@ test('idle holds upright pelvis and planted feet throughout capture and blend',a
  const o=objs[0],p=humanoidProfile(o),b=p.by,c=nativeWalkFrames(o,'idle'),ids=['pelvis','l-knee','r-knee','l-ankle','r-ankle','l-foot-1','r-foot-1'].map(n=>b[n]);let error=0,upper=0;
  for(let i=0;i<c.frames.length;i+=4){nativePreviewPose(o,i/c.fps,'idle');let w=rigMatrices(o.rig);for(let k of ids)error=Math.max(error,Math.hypot(...V(mPoint(w[k],[0,0,0]),p.points[k])));upper=Math.max(upper,Math.abs(o.rig.nodes[b['spine-2']].motionRotation[0]));}
  for(let j=0;j<240;j++)nativeBlendPreview(o,j/60,1/60,j<60?1.45:0);
- let w=rigMatrices(o.rig),settled=Math.max(...ids.map(k=>Math.hypot(...V(mPoint(w[k],[0,0,0]),p.points[k]))));
+ let w=rigMatrices(o.rig),first=ids.map(k=>mPoint(w[k],[0,0,0]));for(let j=240;j<300;j++)nativeBlendPreview(o,j/60,1/60,0);w=rigMatrices(o.rig);let settled=Math.max(...ids.map((k,i)=>Math.hypot(...V(mPoint(w[k],[0,0,0]),first[i]))));
  return {error,upper,settled,speed:previewBlendStates.get(o).speed};
  });
  expect(result.error).toBeLessThan(.00001);expect(result.settled).toBeLessThan(.00001);expect(result.speed).toBe(0);expect(result.upper).toBeGreaterThan(.001);
@@ -346,4 +346,17 @@ test('expression sliders change actual rendered mesh positions and reset to neut
  if(browserName==='chromium'){expect(result.gpuDelta).not.toBeNull();expect(result.gpuDelta).toBeGreaterThan(.015);expect(result.reset).toBeLessThan(.00001)}
  await page.getByRole('slider',{name:'jawOpen',exact:true}).fill('1');
  expect(await page.evaluate(()=>objs[0].captureFacePreview.jawOpen)).toBe(1);
+});
+
+test('relaxed locomotion idle crosses arms and holds asymmetric stance',async({page})=>{
+ await page.waitForFunction(()=>fullWalk&&extraNativeClips.idle&&extraNativeClips.run);
+ await page.evaluate(async()=>{await openHuman()});
+ const result=await page.evaluate(()=>{
+ let o=objs[0],p=humanoidProfile(o),b=p.by,c=relaxedIdleFrames(o);
+ nativeBlendPreview(o,0,1/60,0);let w=rigMatrices(o.rig),root=mPoint(w[b.pelvis],[0,0,0]),l=mPoint(w[b['l-hand']],[0,0,0]),r=mPoint(w[b['r-hand']],[0,0,0]),chest=mPoint(w[b['spine-1']],[0,0,0]);
+ let ids=['l-ankle','r-ankle','l-foot-1','r-foot-1'].map(k=>b[k]),first=ids.map(k=>mPoint(w[k],[0,0,0])),drift=0;
+ for(let j=1;j<120;j++){nativeBlendPreview(o,j/60,1/60,0);w=rigMatrices(o.rig);drift=Math.max(drift,...ids.map((k,i)=>Math.hypot(...V(mPoint(w[k],[0,0,0]),first[i]))))}
+ return {offset:root[0]-p.points[b.pelvis][0],cross:l[0]<chest[0]&&r[0]>chest[0],drift,loop:JSON.stringify(c.frames[0])===JSON.stringify(c.frames.at(-1))};
+ });
+ expect(result.offset).toBeLessThan(-.03);expect(result.cross).toBe(true);expect(result.drift).toBeLessThan(.00001);expect(result.loop).toBe(true);
 });
