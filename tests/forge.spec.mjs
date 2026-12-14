@@ -432,3 +432,25 @@ test('character topology adapters preserve semantic controls and isolate facial 
  expect(result.anchors&&result.invalid&&result.unknown&&result.wrongMesh&&result.finite).toBe(true);
  expect(result.bodyMax).toBeLessThan(1e-8);expect(result.headMax).toBeGreaterThan(.015);expect(result.toothFaces).toBeGreaterThan(1000);
 });
+
+
+test('head lab validates authored targets, fits reference and preserves current character',async({page})=>{
+ await page.evaluate(async()=>{await openHuman()});
+ await page.getByRole('button',{name:'Face',exact:true}).click();
+ const data=await page.evaluate(()=>{
+  let o=objs[0],before=JSON.stringify(o.vertices),a=validateHeadAsset({format:'forge-head-1',name:'Synthetic fitting fixture',vertices:[[-.04,0,0],[.04,0,0],[-.02,-.035,.01],[.02,-.035,.01],[0,-.032,.015],[0,-.038,.015],[-.02,.005,0],[.02,.005,0]],triangles:[[0,2,4],[4,3,1],[0,4,1],[2,5,3]],landmarks:{33:0,263:1,61:2,291:3,13:4,14:5,159:6,386:7},targets:{jawOpen:[[0,0,0],[0,0,0],[0,-.01,0],[0,-.01,0],[0,0,0],[0,-.025,0],[0,0,0],[0,0,0]]}});
+  let ref=[];for(let [id,i] of Object.entries(a.landmarks)){let p=headAssetVertex(a,i,{jawOpen:.8});ref[id]=[p[0]/.08,p[1]/.08]}
+  let fit=fitHeadReference(a,ref,{jawOpen:.1}),state=headLabState(o);state.asset=a;state.active=true;state.reference={weights:{jawOpen:.1},landmarks:ref};o.captureFacePreview=fit.weights;
+  renderUI();invalidate();draw();
+  let invalid=false;try{validateHeadAsset({...a,triangles:[[0,1,99]]})}catch(e){invalid=true}
+  let raw=Array.from({length:478},()=>({x:.5,y:.5}));raw[33]={x:.3,y:.4};raw[263]={x:.7,y:.4};raw[13]={x:.5,y:.6};let normalized=referenceLandmarks(raw,1000,500);
+  return {initial:fit.before,final:fit.after,weight:fit.weights.jawOpen,count:fit.count,unchanged:before===JSON.stringify(o.vertices),invalid,normalized:normalized[13]};
+ });
+ expect(data.invalid&&data.unchanged).toBe(true);expect(data.count).toBe(8);
+ expect(data.final).toBeLessThan(data.initial*.15);expect(data.weight).toBeCloseTo(.8,1);
+ expect(data.normalized[0]).toBeCloseTo(0);expect(data.normalized[1]).toBeCloseTo(-.25);
+ await page.getByRole('button',{name:'Compare original head',exact:true}).click();
+ expect(await page.evaluate(()=>headLabState(objs[0]).active)).toBe(false);
+ await page.getByRole('button',{name:'Fit imported head to reference',exact:true}).click();
+ expect(await page.evaluate(()=>headLabState(objs[0]).fit.after)).toBeLessThan(data.initial*.15);
+});
