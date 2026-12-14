@@ -103,3 +103,26 @@ test('human rig bends and can be selected as a playable character',async({page})
   await page.evaluate(()=>togglePlay());
   expect(errors).toEqual([]);
 });
+
+test('full motion capture retargets, loops and plays in Babylon',async({page,browserName})=>{
+ const errors=[];page.on('pageerror',e=>errors.push(e.message));
+ await page.waitForFunction(()=>fullWalk!==null);
+ await page.evaluate(async()=>{await openHuman()});
+ await expect(page.locator('#studioTitle')).toHaveText('Character Studio');
+ const result=await page.evaluate(()=>{
+   const o=objs[0],c=nativeWalkFrames(o),p=humanoidProfile(o);
+   const i=p.by['l-knee'],j=p.by['l-elbow'];
+   const delta=k=>Math.max(...c.frames.map(f=>Math.hypot(...f[k].q.map((v,n)=>v-c.frames[0][k].q[n]))));
+   return {count:c.frames.length,finite:c.frames.every(f=>f.every(n=>n.q.every(Number.isFinite)&&n.t.every(Number.isFinite)&&Math.abs(Math.hypot(...n.q)-1)<.001)),loop:JSON.stringify(c.frames[0])===JSON.stringify(c.frames.at(-1)),knee:delta(i),elbow:delta(j),cached:c===nativeWalkFrames(o)};
+ });
+ expect(result.count).toBe(66);expect(result.finite).toBe(true);expect(result.loop).toBe(true);expect(result.knee).toBeGreaterThan(.01);expect(result.elbow).toBeGreaterThan(.01);expect(result.cached).toBe(true);
+ await page.evaluate(()=>{humanClip='Native walk';humanIdle=true;humanIdleTime=0;invalidate()});
+ await page.waitForFunction(()=>humanIdleTime>.2);
+ if(browserName==='chromium'){
+   await expect(page.locator('#renderer')).toHaveText('Renderer: Babylon GPU');
+   await page.waitForFunction(()=>[...bab.entries.values()].some(e=>e.nativeGroup?.targetedAnimations.length>0));
+   const poses=await page.evaluate(()=>{let e=[...bab.entries.values()].find(e=>e.nativeGroup),b=e.bones[humanoidProfile(objs[0]).by['l-knee']],g=e.nativeGroup;humanIdle=false;g.goToFrame(0);let a=b.getLocalMatrix().toArray();g.goToFrame(20);let c=b.getLocalMatrix().toArray();return Math.hypot(...a.map((v,i)=>v-c[i]))});
+   expect(poses).toBeGreaterThan(.001);
+ }
+ expect(errors).toEqual([]);
+});
