@@ -329,3 +329,21 @@ test('animation library saves clips, blends timeline poses and retains face and 
  await expect(page.getByRole('slider',{name:'Transition 1 seconds'})).toBeVisible();
  await expect(page.getByRole('slider',{name:'Sequence time'})).toBeVisible();
 });
+
+test('expression sliders change actual rendered mesh positions and reset to neutral',async({page,browserName})=>{
+ await page.evaluate(async()=>{await openHuman()});
+ await page.getByRole('button',{name:'Face',exact:true}).click();
+ await page.waitForFunction(()=>gpuActive||depthBuffer?.some(v=>v>0));
+ const result=await page.evaluate(()=>{
+  let o=objs[0];humanIdle=false;o.captureFacePreview={jawOpen:0};invalidate();draw();
+  let cpu=skinnedVertices(o),entry=babActive&&[...bab.entries.values()].find(e=>e.bones),read=()=>entry?Array.from(entry.mesh.getVerticesData(BABYLON.VertexBuffer.PositionKind)):null,a=read();
+  o.captureFacePreview={jawOpen:1};invalidate();draw();let b=read(),moved=skinnedVertices(o);
+  let cpuDelta=Math.max(...moved.map((p,i)=>Math.hypot(...V(p,cpu[i])))),gpuDelta=a?b.reduce((v,x,i)=>Math.max(v,Math.abs(x-a[i])),0):null;
+  o.captureFacePreview={jawOpen:0};invalidate();draw();let c=read(),reset=a?c.reduce((v,x,i)=>Math.max(v,Math.abs(x-a[i])),0):null;
+  return {cpuDelta,gpuDelta,reset};
+ });
+ expect(result.cpuDelta).toBeGreaterThan(.015);
+ if(browserName==='chromium'){expect(result.gpuDelta).not.toBeNull();expect(result.gpuDelta).toBeGreaterThan(.015);expect(result.reset).toBeLessThan(.00001)}
+ await page.getByRole('slider',{name:'jawOpen',exact:true}).fill('1');
+ expect(await page.evaluate(()=>objs[0].captureFacePreview.jawOpen)).toBe(1);
+});
