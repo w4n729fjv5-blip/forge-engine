@@ -389,3 +389,28 @@ test('facial targets track actual male and female lids and preserve upper lip',a
  });
  for(let v of data){expect(v.lo).toBeLessThan(-.015);expect(Math.abs(v.up)).toBeLessThan(.005);expect(v.ul).toBeLessThan(-.003);expect(v.ll).toBeGreaterThan(0);expect(Math.abs(v.other)).toBeLessThan(.00001)}
 });
+
+
+test('anatomical eye gaze, independent blink, teeth and jaw follow the head for both bases',async({page})=>{
+ await page.evaluate(async()=>{await openHuman()});
+ const results=await page.evaluate(()=>{
+  let o=objs[0],out=[];
+  const geometry=()=>{let parts=[];facialAnatomy(o,(p,col)=>parts.push({p,col}));return parts};
+  const centroid=(parts,colors)=>{let points=parts.filter(v=>colors.includes(v.col)).flatMap(v=>v.p);return points.reduce((a,p)=>a.map((v,i)=>v+p[i]/points.length),[0,0,0])};
+  for(let sex of ['Male','Female']){
+   o.human.sex=sex;humanRebuild(o);o.captureFacePreview={};let neutral=geometry(),iris=centroid(neutral,['#202026']);
+   o.captureFacePreview={eyeLookOutLeft:1,eyeLookInRight:1};let gaze=centroid(geometry(),['#202026']);
+   o.captureFacePreview={eyeBlinkLeft:1};let wink=geometry();
+   o.captureFacePreview={jawOpen:.2};let small=geometry();
+   o.captureFacePreview={jawOpen:1};let open=geometry(),teeth=['#e5d9bd','#eee3ca'];
+   let old=centroid(open,teeth);let head=o.rig.nodes.find(n=>n.name==='head');head.pose=[0,20,0];let moved=centroid(geometry(),teeth);
+   let upper=facialDelta(o,faceFit(o).upper,'jawOpen'),lower=facialDelta(o,faceFit(o).lower,'jawOpen');
+   out.push({channels:faceChannels.length,finite:open.every(v=>v.p.flat().every(Number.isFinite)),iris:neutral.filter(v=>v.col==='#202026').length,gaze:gaze[0]-iris[0],wink:wink.length<neutral.length,teeth:open.filter(v=>teeth.includes(v.col)).length,drop:centroid(open,teeth)[1]-centroid(small,teeth)[1],head:Math.hypot(...V(old,moved)),upper:upper[1],lower:lower[1],tongue:open.some(v=>v.col==='#a56c68')});
+  }return out
+ });
+ for(let r of results){expect(r.channels).toBe(51);expect(r.finite&&r.wink&&r.tongue).toBe(true);expect(r.iris).toBeGreaterThan(0);expect(r.gaze).toBeGreaterThan(.001);expect(r.teeth).toBeGreaterThan(100);expect(r.drop).toBeLessThan(-.005);expect(r.head).toBeGreaterThan(.005);expect(Math.abs(r.upper)).toBeLessThan(.005);expect(r.lower).toBeLessThan(-.015)}
+ await page.getByRole('button',{name:'Face',exact:true}).click();
+ await expect(page.getByRole('button',{name:'AI expression from photo',exact:true})).toBeVisible();
+ await page.getByRole('button',{name:'Natural smile',exact:true}).click();
+ expect(await page.evaluate(()=>objs[0].captureFacePreview.cheekSquintLeft)).toBe(.45);
+});
