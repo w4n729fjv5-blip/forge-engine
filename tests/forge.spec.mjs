@@ -207,3 +207,19 @@ test('native idle and run loop and locomotion preview blends continuously',async
  await expect(page.getByRole('slider',{name:'Locomotion speed'})).toHaveValue('3.6');
  await page.waitForFunction(()=>humanIdleTime>.2);
 });
+
+test('native hand curl changes with locomotion and idle adds subtle motion',async({page})=>{
+ await page.waitForFunction(()=>fullWalk&&extraNativeClips.run&&extraNativeClips.idle);
+ await page.evaluate(async()=>{await openHuman()});
+ const result=await page.evaluate(()=>{
+  const o=objs[0],p=humanoidProfile(o),i=p.by['l-finger-3-2'],j=p.by['spine-2'];
+  const angle=q=>2*Math.acos(Math.min(1,Math.abs(q[3])));
+  const curls=['idle','walk','run'].map(k=>{nativePreviewPose(o,.2,k);return angle(o.rig.nodes[i].motionRotation)});
+  nativePreviewPose(o,.2,'idle');let a=o.rig.nodes[j].pose.slice();nativePreviewPose(o,1.4,'idle');let b=o.rig.nodes[j].pose.slice();
+  const delta=Math.hypot(...a.map((v,k)=>v-b[k]));
+  o.bodyLayers={gripL:1};nativePreviewPose(o,.2,'walk');
+  return {curls,delta,manual:angle(o.rig.nodes[i].motionRotation)};
+ });
+ expect(result.curls[0]).toBeGreaterThan(0);expect(result.curls[1]).toBeGreaterThan(result.curls[0]);expect(result.curls[2]).toBeGreaterThan(result.curls[1]);
+ expect(result.manual).toBeGreaterThan(result.curls[2]);expect(result.delta).toBeGreaterThan(.1);
+});
