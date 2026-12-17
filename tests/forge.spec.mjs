@@ -807,3 +807,28 @@ test('Play measures real frame intervals and draws color, and Stop restores edit
   await expect(page.locator('.playSurface')).toBeHidden();
   await page.waitForFunction(()=>!playing&&hit(...project([0,0,2]))===objs[0].id);
 });
+
+test.describe('iPad touch and hardware keyboard together',()=>{
+  test.use({hasTouch:true,viewport:{width:1180,height:820}});
+  test('tap a brush stroke, undo it by keyboard and navigate on a narrow screen',async({page})=>{
+    test.setTimeout(45000);
+    await page.locator('#terrain').tap();
+    await page.locator('#terrainMap').tap();
+    await page.locator('[data-brush="Grass"]').tap();
+    await page.waitForFunction(()=>forward[1]<-.99);
+    const before=await page.evaluate(()=>objs[0].world.items.length);
+    const box=await page.locator('#view').boundingBox();
+    await page.touchscreen.tap(box.x+box.width*.5,box.y+box.height*.5);
+    await page.waitForFunction(n=>objs[0].world.items.length>n,before);
+    await page.keyboard.press('Control+z');
+    expect(await page.evaluate(()=>objs[0].world.items.length)).toBe(before);
+    await page.setViewportSize({width:820,height:1180});
+    await page.locator('#sceneTab').tap();
+    await page.locator('#hierarchy button').nth(1).tap();
+    await expect(page.getByLabel('Object name')).toHaveValue('Windmill');
+    await page.locator('#hideRight').tap();
+    await expect(page.locator('#details')).toBeHidden();
+    await page.locator('#showRight').tap();
+    await expect(page.locator('#details')).toBeVisible();
+  });
+});

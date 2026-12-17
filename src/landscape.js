@@ -111,6 +111,20 @@ const Landscape=(()=>{
         w.items.push(['Grass',x/36+.5,z/36+.5,clamp((.75+r())*unit,.05,5),r()*TAU]);
       }
     }
+    if(valley){
+      // Leave the initial sight line into the village open. Continue the
+      // wooded rim and meadow around the southern side of the map.
+      for(let j=0;j<157*density;j++){
+        const x=35*(r()-.5),z=9.5+8*r();
+        const type=j%5===0?'Forest':j%4===0?'Rocks':'Grass';
+        if(type==='Forest'&&Math.abs(x)<7.8&&z<16.6)continue;
+        const u=x/36+.5,v=z/36+.5;
+        const gap=type==='Forest'?2.12:.83;
+        if(w.items.some(t=>t[0]===type&&((u-t[1])**2+(v-t[2])**2)*1296<gap*gap))continue;
+        const scale=(type==='Forest'?.67+r()*.66:type==='Grass'?.56+r()*.53:.25+r()*.57);
+        w.items.push([type,u,v,clamp(scale*unit,.05,5),r()*TAU]);
+      }
+    }
     w.items.length=Math.min(900,w.items.length);
     for(const p of w.paths)grade(o,p);
   }

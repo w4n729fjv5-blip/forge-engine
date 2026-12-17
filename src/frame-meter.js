@@ -1,6 +1,6 @@
 'use strict';
 
-// The graph measures presented requestAnimationFrame intervals and excludes
+// The graph measures requestAnimationFrame intervals and excludes
 // idle editor gaps. Browser timing includes work outside the 3D renderer.
 const FrameMeter=(()=>{
   const button=$('fps'),panel=$('perf'),graph=$('frameGraph').getContext('2d');

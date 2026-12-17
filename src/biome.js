@@ -172,7 +172,8 @@ const Biome=(()=>{
       }
     }
     let last;
-    const bands=[-.5,-.46,-.32,.32,.46,.5];
+    const spans=clamp(Math.ceil(width/.44),3,12);
+    const bands=[-.5,-.46,...Array.from({length:spans+1},(_,i)=>-.32+i*.64/spans),.46,.5];
     for(let i=0;i<ribbon.length;i++){
       const [x,z]=ribbon[i],p=ribbon[Math.max(0,i-1)],q=ribbon[Math.min(i+1,ribbon.length-1)];
       const l=Math.hypot(q[0]-p[0],q[1]-p[1])||1;
@@ -180,7 +181,8 @@ const Biome=(()=>{
       const across=(t,s=0,y=0)=>water(x-az*width*t+s*ax,z+ax*width*t+s*az,y);
       const row=bands.map(t=>across(t));
       if(last)for(let k=1;k<row.length;k++){
-        const col=k===3?'#339eae':k===2||k===4?'#5ebfba':'#acdad0';
+        const edge=Math.min(k,bands.length-k);
+        const col=edge>=3?'#339eae':edge===2?'#5ebfba':'#acdad0';
         b.add([last[k-1],last[k],row[k],row[k-1]],col);
       }
       if(random()<.74){

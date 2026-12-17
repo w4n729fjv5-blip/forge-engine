@@ -124,6 +124,10 @@ function gpuRender() {
   if (w !== g.w || h !== g.h) {
     gpuCanvas.width = g.w = w;
     gpuCanvas.height = g.h = h;
+  }
+  // Only an editor frame needs object identifiers and readable depth. Retain
+  // those buffers at the last editor size as Play resolution changes.
+  if (!playing && (g.editW !== w || g.editH !== h)) {
     gl.bindFramebuffer(gl.FRAMEBUFFER, g.frame);
     g.targets.forEach((tex, i) => {
       gl.bindTexture(gl.TEXTURE_2D, tex);
@@ -136,6 +140,7 @@ function gpuRender() {
     gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, w, h);
     gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, g.depth);
     if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) throw Error('GPU framebuffer incomplete');
+    g.editW = w; g.editH = h;
   }
   let groups = new Map();
   for (let f of gpuFaces) {
@@ -145,10 +150,8 @@ function gpuRender() {
     let rgb = colorRGB(f.col).map(v => v / 255);
     for (let j = 1; j < f.pts.length - 1; j++) for (let k of [0, j, j + 1]) arr.push(...f.pts[k], ...(f.normals?.[k] || f.n), ...rgb, ...(f.uv?.[k] || [0, 0]), f.id > 0 ? f.id : 0);
   }
-  gl.bindFramebuffer(gl.FRAMEBUFFER, g.frame);
-  // Play never picks scene geometry. Avoid writing two full-size auxiliary buffers.
-  gl.drawBuffers(playing ? [gl.COLOR_ATTACHMENT0,gl.NONE,gl.NONE] :
-    [gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1, gl.COLOR_ATTACHMENT2]);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, playing ? null : g.frame);
+  if (!playing) gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1, gl.COLOR_ATTACHMENT2]);
   gl.viewport(0, 0, w, h);
   gl.clearColor(0, 0, 0, 0);
   gl.clearDepth(1);
@@ -206,12 +209,14 @@ function gpuRender() {
     gl.deleteTexture(t);
     g.textures.delete(tex);
   }
-  gl.bindFramebuffer(gl.READ_FRAMEBUFFER, g.frame);
-  gl.readBuffer(gl.COLOR_ATTACHMENT0);
-  gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
-  gl.blitFramebuffer(0, 0, w, h, 0, 0, w, h, gl.COLOR_BUFFER_BIT, gl.NEAREST);
-  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-  if (!playing) ctx.drawImage(gpuCanvas, 0, 0, W, H);
+  if (!playing) {
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, g.frame);
+    gl.readBuffer(gl.COLOR_ATTACHMENT0);
+    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
+    gl.blitFramebuffer(0, 0, w, h, 0, 0, w, h, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    ctx.drawImage(gpuCanvas, 0, 0, W, H);
+  }
   depthW = w;
   depthH = h;
   gpuLastPick = null;

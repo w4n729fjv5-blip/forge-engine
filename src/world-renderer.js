@@ -10,15 +10,21 @@ const WorldRenderer=(()=>{
     if(!playing||studio){average=16.7;samples=0;scale=1;return}
     if(elapsed>1200||elapsed<5||document.hidden)return;
     average+=(Math.min(elapsed,90)-average)*.08;
-    if(++samples<(gpuActive?24:6))return;
+    // React quickly to a missed frame budget. Require sustained headroom
+    // before increasing resolution to avoid large per-frame reallocations.
+    if(++samples<(average>27?8:average>19?20:75))return;
     samples=0;
-    if(average>20)scale=Math.max(gpuActive?.65:.5,scale-.1);
-    if(average<17.4)scale=Math.min(1,scale+.05);
+    if(average>19)scale=Math.max(gpuActive?.62:.5,scale-(average>27?.14:.06));
+    else if(average<17.3)scale=Math.min(1.6,scale+.075);
   }
   function ratio(gpu=true){
-    const factor=playing&&$('quality').value==='auto'?scale:1;
-    if(!gpu)return Math.min(1,(playing?840:1024)*factor/Math.max(W,H));
-    return Math.min(devicePixelRatio||1,1.6,1850/Math.max(W,H))*factor;
+    const auto=playing&&$('quality').value==='auto';
+    const factor=auto?scale:1;
+    if(!gpu)return Math.min(1,(playing?840:1024)*Math.min(1,factor)/Math.max(W,H));
+    const full=Math.min(devicePixelRatio||1,1.6,1850/Math.max(W,H));
+    // Start Auto at one buffer pixel per CSS pixel, then use available headroom
+    // on high-DPI displays. This keeps the overlay and text at native size.
+    return auto?Math.min(full,factor):full;
   }
   function signature(o){
     return [o.id,o.type,o.blueprint,o.pos,o.rot,o.scale,o.color,light,Landscape.revision(o)].join('|');
@@ -37,7 +43,7 @@ const WorldRenderer=(()=>{
     batches.length=0;
     if(studio)return;
     light=[$('skyStyle').value,lighting.dir,lighting.ambient,lighting.power].join(',');
-    haze=+$('haze').value;
+    haze=+$('haze').value*clamp((1.54-cam.pitch)/.55,0,1);
     const casters=[],sig=[];
     for(const o of objs){
       if(o.type!=='tree'&&o.type!=='landmark')continue;

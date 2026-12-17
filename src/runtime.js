@@ -58,7 +58,7 @@ $('playerChoice').onchange = () => {
   refresh();
 };
 window.addEventListener('keydown', e => {
-  if (document.querySelector('dialog[open]') || ['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement?.tagName)) return;
+  if (document.querySelector('dialog[open]') || (!playing && ['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement?.tagName))) return;
   let k = e.key.toLowerCase();
   if (playing && ['w', 'a', 's', 'd', ' ', 'shift', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) {
     e.preventDefault();

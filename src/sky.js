@@ -9,6 +9,16 @@ const Sky=(()=>{
   };
   let key='',cache;
   function draw(){
+    // In plan view a neutral surround makes the edge of the height field clear.
+    if(cam.pitch>1.54){
+      ctx.fillStyle='#28313b';ctx.fillRect(0,0,W,H);
+      ctx.fillStyle='#a5bace2b';
+      const step=Math.max(12,focal/cam.dist);
+      const ox=(W*.5-cam.target[0]*step)%step;
+      const oy=(H*.5-cam.target[2]*step)%step;
+      for(let x=ox;x<W;x+=step)for(let y=oy;y<H;y+=step)ctx.fillRect(x,y,1.45,1.45);
+      return;
+    }
     const style=$('skyStyle').value;
     const token=[W,H,cam.yaw,cam.pitch,cam.dist,style,lighting.dir[0]].join('|');
     if(token!==key){
