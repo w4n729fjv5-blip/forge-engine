@@ -606,3 +606,131 @@ test('software characters share scene depth, picking and reusable animation buff
   });
   expect(result).toEqual({cpu:true,picked:true,visible:true,changed:true,reused:true,occluded:true});
 });
+
+test('seeded landscapes reproduce terrain and keep old project data valid',async({page})=>{
+  const result=await page.evaluate(()=>{
+    const g=clone(objs[0]);
+    delete g.world;delete g.heights;
+    const old=validate([g])[0];
+    const build=(type,seed,density=1)=>{
+      const draft=clone(old);
+      Landscape.generate(draft,type,seed,1,density);
+      return validate([draft])[0];
+    };
+    const a=build('Valley',412),b=build('Valley',412);
+    const c=build('Highlands',191),d=build('Meadow',191);
+    const empty=build('Valley',99,0),flat=build('Flat',99,0);
+    const invalid=clone(c);invalid.world.items[0][1]=-1;
+    let rejected=false;
+    try{validate([invalid])}catch{rejected=true}
+    return [!old.world,JSON.stringify(a)===JSON.stringify(b),JSON.stringify(a)!==JSON.stringify(build('Valley',414)),
+      Math.max(...c.heights)>Math.max(...d.heights),empty.world.items.length===0,flat.heights.every(v=>v===0),rejected,
+      a.world.items.length<=900, new Set(a.world.items.map(f=>f[0])).size===4];
+  });
+  expect(result.every(Boolean),JSON.stringify(result)).toBeTruthy();
+});
+
+test('generator and six landscape brushes work in the viewport with undo and autosave',async({page})=>{
+  test.setTimeout(80000);
+  const errors=[];
+  page.on('pageerror',e=>errors.push(e.message));
+  await page.locator('#fileMenu').click();
+  await page.locator('#new').click();
+  await page.locator('#emptyScene').click();
+  await page.locator('#terrain').click();
+  await page.locator('#createTerrain').click();
+  await page.locator('#biome').selectOption('Meadow');
+  await page.locator('#density').fill('0');
+  await page.locator('#seed').fill('51');
+  await page.locator('#generate').click();
+  expect(await page.evaluate(()=>objs[0].world.seed)).toBe(51);
+  await page.locator('#radius').fill('1');
+  await page.locator('#view').focus();
+  await page.keyboard.press('7');
+  await page.waitForFunction(()=>cam.pitch>1.55 && forward[1]<-.99);
+  const b=await page.locator('#view').boundingBox();
+  const position=async (x,z)=>page.evaluate(([x,z])=>project([x,topAt(x,z,100),z]),[x,z]);
+  let n=0;
+  for(const kind of ['Forest','Grass','Rocks','Cliffs','River','Road']){
+    await page.locator('[data-brush="'+kind+'"]').click();
+    const x=(n%3-1)*3,z=2.8*(Math.floor(n++/3)-.5);
+    const p=await position(x,z);
+    await page.mouse.move(b.x+p[0],b.y+p[1]);
+    await page.mouse.down();
+    await page.mouse.move(b.x+p[0]+b.width*.08,b.y+p[1],{steps:3});
+    await page.mouse.up();
+    const found=await page.evaluate(kind=>{
+      const w=objs[0].world;
+      return w.items.some(a=>a[0]===kind)||w.paths.some(p=>p.type===kind&&p.points.length>=2);
+    },kind);
+    expect(found,kind).toBe(true);
+  }
+  await page.locator('#undo').click();
+  expect(await page.evaluate(()=>objs[0].world.paths.map(p=>p.type))).toEqual(['River']);
+  await page.locator('#redo').click();
+  const scene=await page.evaluate(()=>snap());
+  await page.reload();
+  expect(await page.evaluate(()=>JSON.parse(snap()))).toEqual(JSON.parse(scene));
+  expect(errors).toEqual([]);
+});
+
+test('iPad layouts keep workspace controls accessible and allow filtering and command search',async({page})=>{
+  for(const [width,height] of [[1180,820],[1024,768],[820,1180]]){
+    await page.setViewportSize({width,height});
+    await page.locator('#terrain').click();
+    for(const selector of ['#play','#studioCharacter','#sceneTab','[data-brush="Cliffs"]','#drawTerrain']){
+      await expect(page.locator(selector)).toBeInViewport({ratio:.94});
+    }
+    await page.locator('#sceneTab').click();
+    await expect(page.locator('#sceneFilter')).toBeVisible();
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBeTruthy();
+  }
+  await page.locator('#sceneFilter').fill('mill');
+  await expect(page.locator('#hierarchy button:visible')).toHaveCount(1);
+  await page.locator('#hierarchy button:visible').click();
+  await expect(page.locator('#panelTitle')).toHaveText('Inspector');
+  await page.keyboard.press('Control+k');
+  await page.locator('#commandInput').fill('river');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('[data-brush="River"]')).toHaveAttribute('aria-pressed','true');
+  await page.locator('#studioModel').click();
+  await expect(page.locator('#studioTitle')).toHaveText('Model Studio');
+  await page.locator('#studioCancel').click();
+  await expect(page.locator('#brushPanel')).toBeVisible();
+});
+
+test('landmarks, bridge footing and the shared scene renderer survive Play',async({page,browserName})=>{
+  const errors=[];
+  page.on('console',m=>{if(/Unable to compile effect|INVALID_OPERATION|shader compilation error/i.test(m.text()))errors.push(m.text())});
+  await page.waitForFunction(()=>frameStats.triangles>1000);
+  const world=await page.evaluate(()=>{
+    const [g,m,h,b]=objs;
+    return [blocked(m.pos[0],m.pos[2],0),blocked(h.pos[0],h.pos[2],0),
+      topAt(b.pos[0],b.pos[2],2)>.2,!blocked(0,0,0),!!Landscape.surface(project([0,0,2]))];
+  });
+  expect(world).toEqual([true,true,true,true,true]);
+  if(browserName==='chromium'){
+    await page.waitForFunction(()=>babActive && [...bab.entries.values()].filter(e=>e.scenery&&e.mesh.isReady(true)).length>=5);
+  }
+  await page.locator('#play').click();
+  await page.waitForFunction(()=>player?.gait&&frameStats.cached>=4);
+  if(browserName==='chromium'){
+    const gpuState=await page.evaluate(()=>[gpuActive,gpu.gl.getError(),gpu.scenery.entries.size,frameStats.skinned]);
+    expect(gpuState).toEqual([true,0,6,1]);
+  }
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#play')).toHaveText('Play');
+  expect(errors).toEqual([]);
+});
+
+test('sky choice and project settings persist, invalid autosaves stay intact',async({page})=>{
+  await page.locator('[data-sky="Dusk"]').click();
+  await page.locator('#haze').fill('0.5');
+  await page.reload();
+  await expect(page.locator('[data-sky="Dusk"]')).toHaveAttribute('aria-pressed','true');
+  await expect(page.locator('#haze')).toHaveValue('0.5');
+  await page.evaluate(()=>localStorage.setItem('forge-v1','bad-data'));
+  await page.reload();
+  await expect(page.locator('#status')).toContainText('unreadable');
+  expect(await page.evaluate(()=>localStorage.getItem('forge-v1'))).toBe('bad-data');
+});
