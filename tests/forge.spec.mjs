@@ -6,7 +6,7 @@ test.beforeEach(async ({page}) => {
   await page.route('http://forge.test/', route => route.fulfill({contentType:'text/html',body:html}));
   await page.route('https://cdn.jsdelivr.net/npm/babylonjs@8.0.0/babylon.js', route => route.fulfill({contentType:'application/javascript',body:babylon}));
   await page.route('http://forge.test/assets/*.json', route => route.fulfill({contentType:'application/json',body:readFileSync('assets/'+new URL(route.request().url()).pathname.split('/').pop())}));
-  for(const [dir,pattern,type] of [['src','*.js','application/javascript'],['src','*.css','text/css'],['assets/actors','*.bin','application/octet-stream']]){
+  for(const [dir,pattern,type] of [['src','*.js*','application/javascript'],['src','*.css','text/css'],['assets/actors','*.bin','application/octet-stream']]){
     await page.route('http://forge.test/'+dir+'/'+pattern,route=>route.fulfill({contentType:type,body:readFileSync(dir+'/'+new URL(route.request().url()).pathname.split('/').pop())}));
   }
   await page.goto('http://forge.test/');
@@ -582,4 +582,27 @@ test('Wayfarer packs keep all clips seamless and reject invalid character preset
     return {values,rejected};
   });
   expect(stats).toEqual({values:[[54,39571,93828],[54,41561,100116]],rejected:true});
+});
+
+test('software characters share scene depth, picking and reusable animation buffers',async({page})=>{
+  await page.locator('#studioCharacter').click();
+  await page.waitForFunction(()=>Wayfarers.load('rowan-play').data!==undefined);
+  const result=await page.evaluate(()=>{
+    const d=Wayfarers.load('rowan-play').data;
+    const cpu=forceCPUForDiagnostics();
+    const id=objs[0].id,p=project([0,1,0]),center=hit(...p),screen=d.screen,rgb=d.rgb;
+    const hits=pickBuffer.reduce((n,k)=>n+(k===id),0);
+    const initial=screen.slice();
+    const seek=document.getElementById('actorTime');
+    seek.value=612;seek.dispatchEvent(new Event('input'));
+    draw();
+    const changed=screen.some((v,i)=>Math.abs(v-initial[i])>.01);
+    const reused=d.screen===screen&&d.rgb===rgb;
+    // Simulate a nearer opaque surface occupying every pixel of the depth target.
+    const z=new Float32Array(depthBuffer.length).fill(12),ids=new Int32Array(z.length).fill(77);
+    const color=new Uint8ClampedArray(z.length*4);
+    Actors.drawCPU(color,depthW,depthH,z,ids);
+    return {cpu,picked:center===id,visible:hits>1000,changed,reused,occluded:ids.every(i=>i===77)&&!color.some(x=>x)};
+  });
+  expect(result).toEqual({cpu:true,picked:true,visible:true,changed:true,reused:true,occluded:true});
 });
