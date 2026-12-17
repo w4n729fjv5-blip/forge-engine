@@ -1,0 +1,83 @@
+/* Keep the main actions in reach on iPad, including the narrower split view. */
+header{gap:6px;padding-inline:10px}
+header button,header select{flex:none}
+#playerChoice{max-width:158px}
+#worldNav{align-items:center}
+.playing #worldNav,.studio #worldNav{display:none!important}
+#play,#studioPlayer{background:#226451;border-color:#407d6c;color:#effff7;font-weight:600}
+#play:hover,#studioPlayer:hover{background:#2c7760}
+#play{position:sticky;right:0;z-index:2}
+.playing #play{background:#883e3b;border-color:#ad655a}
+#fps{white-space:nowrap;font-variant-numeric:tabular-nums}
+header #renderer{white-space:nowrap}
+aside{overscroll-behavior:contain}
+aside .item{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#hierarchy{padding-top:10px;margin-top:8px;border-top:1px solid #38414d}
+#quick{max-width:142px}
+#studioNav button{white-space:nowrap}
+.studio #layout,.playing #layout,.playing :is(#new,#save,#load,#playerChoice){display:none}
+.actorStudio #inspector>input{font-weight:600;font-size:16px}
+.actorStudio main>aside:last-child{background:#1b222c;padding:14px clamp(12px,1.4vw,24px)}
+.actorStudio .overlay>:is(#select,#move,#rotate,#scale,#meshMode,#orbit){display:none}
+.actorStudio .overlay button{min-width:42px;background:#202832da;border-color:#8999af66}
+.actorStudio #hint{background:#131a21b8}
+.actorPanel{--accent:#86d1bd}
+.actorPanel .actorRow{display:flex;gap:5px;margin:6px 0}
+.actorPanel .actorRow>*{flex:1 1 0;min-width:0;padding:9px 3px}
+.actorPanel .actorRow select{flex-grow:2;padding-left:10px}
+.actorPanel .actorRow button.active{background:#244940;border-color:#629785;color:#cbf8e9}
+.actorPanel .actorTabs{margin:16px 0 10px;padding-top:14px;border-top:1px solid #39424e;font-size:13px}
+.actorPanel .actorTabs button:last-child{flex-grow:1.36}
+.actorInfo{display:flex;align-items:center;justify-content:space-between;min-height:27px;font-variant-numeric:tabular-nums}
+.actorPanel input[type="range"]{display:block;accent-color:var(--accent);width:100%;margin:0;padding:0;height:27px;cursor:pointer;touch-action:pan-y}
+.actorField{display:block;margin:5px 0;font-size:13px;color:#d9e0e8}
+.actorField>span{display:flex;justify-content:space-between;align-items:center}
+.actorField output{font-variant-numeric:tabular-nums;font-size:12px;color:#aebed3}
+.actorSwatches{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.actorSwatches .actorField{display:flex;align-items:center;gap:9px;margin:0;border-radius:6px;border:1px solid #394251;background:#232b36;padding:4px}
+.actorSwatches input[type="color"]{width:38px;height:32px;order:-1;border:none;padding:0;cursor:pointer}
+.actorSwatches input::-webkit-color-swatch-wrapper{padding:0}
+.actorSwatches input::-webkit-color-swatch{border:0;border-radius:4px}
+#actorReset{margin-top:14px}
+@media(max-width:1260px){
+  header{font-size:13px;gap:5px}
+  header strong{font-size:15px;margin-right:0}
+  header button,header select,.touch header button{padding:8px 6px}
+  header #renderer{display:none}
+  #playerChoice{max-width:130px}
+}
+@media(max-width:1060px){
+  body:not(.playing):not(.studio) header{display:grid;grid-template-columns:auto auto auto auto auto auto 1fr auto auto auto;height:95px;grid-template-rows:36px 36px;gap:6px 5px}
+  body:not(.playing):not(.studio) main{height:calc(100dvh - 123px)}
+  body:not(.playing):not(.studio) #worldNav{grid-row:2;grid-column:1/-1}
+  body:not(.playing):not(.studio) #worldNav button{flex:1}
+  body:not(.playing):not(.studio) #layout{display:none}
+  .studio #studioTitle{display:none}
+  #playerChoice{max-width:120px}
+}
+@media(min-width:721px) and (max-width:900px){
+  body:not(.playing):not(.studio) main{grid-template-columns:154px 1fr 188px}
+  body:not(.playing):not(.studio) aside{padding:8px}
+  #quick{max-width:124px}
+}
+@media(max-width:720px){
+  header strong,#fps{display:none}
+  body:not(.playing):not(.studio) header{grid-template-columns:repeat(5,auto) 1fr auto auto}
+  .studio header{flex-wrap:wrap;height:92px;align-content:center}
+  .studio main{height:calc(100dvh - 120px)}
+  .studio #studioNav{order:3;width:100%}
+  .studio #studioNav>button{flex:auto}
+  .actorStudio main{grid-template-rows:1fr min(42dvh,345px)}
+  .actorStudio .hint{display:none}
+  .actorStudio main>aside:last-child{padding-block:6px}
+  .actorStudio main>aside:last-child>h3{display:none}
+}
+@media(max-width:550px){
+  header{padding-inline:5px;font-size:12px}
+  body:not(.playing):not(.studio) header{grid-template-columns:repeat(5,1fr) auto}
+  body:not(.playing):not(.studio) .spacer{display:none}
+  body:not(.playing):not(.studio) #worldNav{grid-column:1/6}
+  body:not(.playing):not(.studio) #playerChoice{grid-row:2;grid-column:6;max-width:76px}
+  body:not(.playing):not(.studio) #play{grid-row:1;grid-column:6}
+  header button,.touch header button{padding-inline:4px}
+}

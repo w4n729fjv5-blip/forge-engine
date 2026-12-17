@@ -6,6 +6,9 @@ test.beforeEach(async ({page}) => {
   await page.route('http://forge.test/', route => route.fulfill({contentType:'text/html',body:html}));
   await page.route('https://cdn.jsdelivr.net/npm/babylonjs@8.0.0/babylon.js', route => route.fulfill({contentType:'application/javascript',body:babylon}));
   await page.route('http://forge.test/assets/*.json', route => route.fulfill({contentType:'application/json',body:readFileSync('assets/'+new URL(route.request().url()).pathname.split('/').pop())}));
+  for(const [dir,pattern,type] of [['src','*.js','application/javascript'],['src','*.css','text/css'],['assets/actors','*.bin','application/octet-stream']]){
+    await page.route('http://forge.test/'+dir+'/'+pattern,route=>route.fulfill({contentType:type,body:readFileSync(dir+'/'+new URL(route.request().url()).pathname.split('/').pop())}));
+  }
   await page.goto('http://forge.test/');
   await page.locator('#view').waitFor();
 });
@@ -490,4 +493,92 @@ test('CC0 facial shape pack drives both body mesh and baked head in matching top
  });
  expect(data.rejected).toBe(true);
  for(let v of data.out){expect(v.units).toBe(6);expect(v.d[1]).toBeLessThan(-.025);expect(Math.abs(v.u[1])).toBeLessThan(.002);expect(v.blink[1]).toBeLessThan(-.008);expect(v.lowerMatch&&v.finite).toBe(true);expect(v.source[1]).toBeCloseTo(-.035717,5)}
+});
+
+test('Wayfarers use the scene depth buffer, persist compact edits and drive Play',async({page,browserName})=>{
+  const errors=[];
+  page.on('pageerror',e=>errors.push(e.message));
+  page.on('console',m=>{if(m.text().includes('Forge CPU fallback')||m.text().includes('INVALID_OPERATION'))errors.push(m.text())});
+  await page.setViewportSize({width:1024,height:768});
+  await page.locator('#studioCharacter').click();
+  await expect(page.locator('#actorInfo')).toContainText('triangles');
+  if(browserName==='chromium'){
+    await expect(page.locator('#actorInfo')).toContainText('Close-up');
+    await page.waitForFunction(()=>gpuActive&&gpu?.actors?.mapped);
+    const result=await page.evaluate(()=>{
+      const center=project([0,1,0]);
+      return [gpu.gl.getError(),hit(...center),objs[0].id,frameStats.skinned,frameStats.triangles];
+    });
+    expect(result).toEqual([0,result[2],result[2],1,93828]);
+    expect(errors).toEqual([]);
+  }
+  await page.locator('#actorMara').click();
+  await expect(page.locator('#actorInfo')).toContainText('triangles');
+  await page.locator('#actorShape').click();
+  await expect(page.locator('#actorHead')).toHaveClass(/active/);
+  await page.getByLabel('Jaw width',{exact:true}).fill('64');
+  await page.locator('#undo').click();
+  await expect(page.getByLabel('Jaw width',{exact:true})).toHaveValue('0');
+  await page.locator('#redo').click();
+  await expect(page.getByLabel('Jaw width',{exact:true})).toHaveValue('64');
+  await page.locator('#actorClip').selectOption('Run');
+  await page.locator('#actorTime').fill('345');
+  await expect(page.locator('#actorPause')).toHaveText('Play');
+  await page.locator('#actorColors').click();
+  await page.getByLabel('Mantle',{exact:true}).fill('#aa4433');
+  await page.locator('#studioPlayer').click();
+  const saved=await page.evaluate(()=>{
+    const models=validate(JSON.parse(snap())),a=models.find(o=>o.isPlayer);
+    return [a.actor.base,a.actor.dials[8],a.actor.colors[4],JSON.stringify(a).length<700,!!a.vertices];
+  });
+  expect(saved).toEqual(['Mara',.64,'#aa4433',true,false]);
+  await page.reload();
+  await page.locator('#play').click();
+  await page.waitForFunction(()=>player?.gait);
+  expect(await page.evaluate(()=>playerModel.actor.base)).toBe('Mara');
+  if(browserName==='chromium'){
+    await page.waitForFunction(()=>gpuActive&&gpu.actors?.meshes.size===1&&frameStats.skinned===1);
+    expect(await page.evaluate(()=>[...gpu.actors.meshes.keys()][0].index.length/3)).toBe(41561);
+  }
+  await page.keyboard.down('w');
+  await page.waitForFunction(()=>player.gait.move>.52);
+  await page.keyboard.down('Shift');
+  await page.waitForFunction(()=>player.gait.run>.42);
+  await page.keyboard.up('Shift');await page.keyboard.up('w');
+  await page.locator('#play').click();
+  await page.evaluate(()=>select(resolvePlayer().id));
+  await page.locator('#actorEdit').click();
+  expect(await page.evaluate(()=>objs[0].actor.colors[4])).toBe('#aa4433');
+  await page.locator('#studioCancel').click();
+  expect(errors.filter(e=>!e.includes('WebGL 2 unavailable'))).toEqual([]);
+});
+
+test('Wayfarer packs keep all clips seamless and reject invalid character presets',async({page})=>{
+  const stats=await page.evaluate(async()=>{
+    const values=[];
+    for(const base of Wayfarers.names){
+      const a=Wayfarers.preset({base}),d=await Wayfarers.load(base.toLowerCase()+'-play').ready;
+      const full=await Wayfarers.load(base.toLowerCase()+'-close').ready;
+      for(const clip of Wayfarers.clips){
+        const start=Wayfarers.pose(d,a,{clip,phase:0}).bones.slice();
+        const end=Wayfarers.pose(d,a,{clip,phase:1-1e-7}).bones.slice();
+        const mid=Wayfarers.pose(d,a,{clip,phase:.36}).bones;
+        if(!end.every((v,i)=>Math.abs(v-start[i])<.0005)||!mid.some((v,i)=>Math.abs(v-start[i])>.001))throw Error('Bad loop '+clip);
+      }
+      for(const mesh of [d,full]){
+        const neutral=new Float32Array(14);
+        Wayfarers.morph(mesh,neutral);
+        const rest=mesh.moved.slice();
+        neutral[8]=1;
+        Wayfarers.morph(mesh,neutral);
+        if(!rest.some((x,i)=>Math.abs(x-mesh.moved[i])>.001))throw Error('Missing jaw target');
+        if(!mesh.index.every(x=>3*x<mesh.pos.length)||!mesh.joints.every(x=>x<54))throw Error('Invalid index');
+      }
+      values.push([d.parents.length,d.index.length/3,full.index.length/3]);
+    }
+    let rejected=false;
+    try{validate([{...objs[0],type:'actor',actor:{base:'unknown'}}])}catch{rejected=true}
+    return {values,rejected};
+  });
+  expect(stats).toEqual({values:[[54,39571,93828],[54,41561,100116]],rejected:true});
 });
