@@ -103,6 +103,23 @@ def pigment(name, mesh, color):
         tint('iris',(v<.72)&(v>.015))
     return mask
 
+def group_face(out):
+    # Keep the only dynamic position block contiguous on both levels. Preserve
+    # triangle order, winding and each vertex's alignment with all 14 targets.
+    moving=np.zeros(len(out['pos']),bool)
+    for j in range(14):
+        moving[out['ids'+str(j)]]=True
+    order=np.argsort(~moving,kind='stable')
+    remap=np.empty(len(order),dtype='u2')
+    remap[order]=np.arange(len(order))
+    for key in ('pos','norm','joints','weights','uv','color'):
+        if key in out: out[key]=out[key][order]
+    out['index']=remap[out['index']]
+    for j in range(14):
+        key='ids'+str(j)
+        out[key]=remap[out[key]]
+    return out
+
 def geometry(g,A,high,reference=None):
     out={k:[] for k in ('pos','norm','joints','weights','index')}
     uv, colors, probes, targets = [], [], {}, [[] for i in range(14)]
@@ -183,10 +200,10 @@ def build(root,name):
     high,probes=geometry(g,A,True)
     low,_=geometry(small,B,False,high)
     info={'base':name,'probes':probes,'meshes':[m['name'] for m in g['meshes']]}
-    skeleton(g,A,info,low)
+    skeleton(g,A,info,group_face(low))
     assert info['joints']==[small['nodes'][j]['name'] for j in small['skins'][0]['joints']]
-    pack(name.lower()+'-play',info,low)
-    pack(name.lower()+'-close',{'base':name},high)
+    pack(name.lower()+'-play',info,group_face(low))
+    pack(name.lower()+'-close',{'base':name},group_face(high))
 
 if __name__=='__main__':
     DEST.mkdir(parents=True,exist_ok=True)

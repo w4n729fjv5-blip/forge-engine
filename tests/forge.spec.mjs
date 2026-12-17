@@ -566,6 +566,7 @@ test('Wayfarer packs keep all clips seamless and reject invalid character preset
         if(!end.every((v,i)=>Math.abs(v-start[i])<.0005)||!mid.some((v,i)=>Math.abs(v-start[i])>.001))throw Error('Bad loop '+clip);
       }
       for(const mesh of [d,full]){
+        if(mesh.moved.byteLength>mesh.pos.byteLength*.26)throw Error('Unexpected facial upload size');
         const neutral=new Float32Array(14);
         Wayfarers.morph(mesh,neutral);
         const rest=mesh.moved.slice();

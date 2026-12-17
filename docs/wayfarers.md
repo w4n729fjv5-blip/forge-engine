@@ -10,12 +10,12 @@ Choose **Character Studio** or **+ Character**. Switch between Rowan and Mara, p
 
 | Model | Gameplay triangles | Close-up triangles | Compressed gameplay data | Extra geometry |
 | --- | ---: | ---: | ---: | ---: |
-| Rowan | 39,571 | 93,828 | 472 KB | 824 KB |
-| Mara | 41,561 | 100,116 | 487 KB | 870 KB |
+| Rowan | 39,571 | 93,828 | 471 KB | 825 KB |
+| Mara | 41,561 | 100,116 | 486 KB | 870 KB |
 
 The models share a 98 KB array of five normal maps. The initial editor requests no character packs. Gameplay data includes skin weights, bind matrices, sparse facial offsets and four in-place clips. A visible character requests the detailed mesh within 3.1 model-scaled metres, then keeps it until 3.7 metres to avoid popping back and forth. Character Studio requests both levels. If the detailed mesh is unavailable, the gameplay mesh stays visible. Assets are fetched from the same origin, decoded with DecompressionStream and cached for this page. Serve the site over HTTP or HTTPS.
 
-The renderer uses Forge's native WebGL 2 pipeline for scenes with Wayfarers. Both levels use a shared 54-joint palette layout and 16-bit indexed geometry. The renderer draws the character in one call and writes color, pick ID and depth. Facial positions update on the CPU and shading uses bind normals transformed by the bones. The software renderer uses the gameplay mesh and simpler lighting. Other scenes keep the existing Babylon path.
+The renderer uses Forge's native WebGL 2 pipeline for scenes with Wayfarers. Both levels use a shared 54-joint palette layout and 16-bit indexed geometry. The renderer draws the character in one call and writes color, pick ID and depth. The packed layout groups all face targets together. Animating a face updates 65–66 KB of positions on the gameplay mesh and 120–123 KB on the detailed mesh. Facial positions update on the CPU and shading uses bind normals transformed by the bones. The software renderer uses the gameplay mesh and simpler lighting. Other scenes keep the existing Babylon path.
 
 Both movement cycles begin on the same foot. Travel distance advances a shared phase, and the blend uses collision-resolved speed. Pace changes both speed and cadence. Airborne motion eases toward idle. There is no separate jump clip or terrain foot IK for this rig. Frame rates depend on scene complexity and device.
 

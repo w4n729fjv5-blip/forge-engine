@@ -71,6 +71,20 @@ const Actors=(()=>{
     if(gpuCollect)queue.push(item);
     else ActorRenderer.cpu(item);
   }
+  // A small, fixed set of soft ground contacts in the existing world shader.
+  // Draw the player first so the contact is retained even in a crowd.
+  const origins=new Float32Array(16);
+  function contacts(gl,u){
+    const count=studio?0:Math.min(4,queue.length);
+    gl.uniform1i(u.contactCount,count);
+    if(!count)return;
+    for(let i=0;i<count;i++){
+      const o=queue[queue.length-1-i].o;
+      origins.set(o.pos,4*i);
+      origins[4*i+3]=Wf.height(o.actor)*Math.max(o.scale[0],o.scale[2]);
+    }
+    gl.uniform4fv(u['contacts[0]'],origins);
+  }
   function background(){
     const gradient=ctx.createRadialGradient(W*.46,H*.42,0,W*.5,H*.45,Math.max(W,H)*.77);
     gradient.addColorStop(0,'#596674');gradient.addColorStop(.63,'#29323e');gradient.addColorStop(1,'#131920');
@@ -103,7 +117,7 @@ const Actors=(()=>{
   }
   function control(parent,label,type,value,apply){
     const row=add(parent,'label','','actorField');
-    const span=add(row,'span',label),out=add(span,'output');
+    const span=add(row,'span',label),out=type==='range'?add(span,'span','','actorValue'):null;
     const input=add(row,'input');
     input.type=type;input.setAttribute('aria-label',label);
     if(type==='range'){
@@ -170,6 +184,6 @@ const Actors=(()=>{
     },'actorReset');
     reset.className='full';
   }
-  return {begin,open,focus,advance,enqueue,inspect,editor,background,present:()=>active,
+  return {begin,open,focus,contacts,advance,enqueue,inspect,editor,background,present:()=>active,
           drawGPU:g=>ActorRenderer.render(g,queue,detail)};
 })();
