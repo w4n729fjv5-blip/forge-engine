@@ -734,3 +734,76 @@ test('sky choice and project settings persist, invalid autosaves stay intact',as
   await expect(page.locator('#status')).toContainText('unreadable');
   expect(await page.evaluate(()=>localStorage.getItem('forge-v1'))).toBe('bad-data');
 });
+
+test('terrain eraser cuts one section, and painted colliders update without reloading',async({page})=>{
+  const data=await page.evaluate(()=>{
+    const g=objs[0];
+    Landscape.generate(g,'Flat',71);
+    g.world.paths.push({type:'Road',width:1,points:[[.2,.5],[.8,.5]]});
+    $('radius').value='1';
+    $('brush').value='Erase details';
+    Landscape.stroke(g,[0,0,0],{});
+    const parts=Landscape.validate(g.world).paths;
+    const before=blocked(0,0,0);
+    $('brush').value='Forest';
+    Landscape.stroke(g,[0,0,0],{});
+    const solid=blocked(0,0,0);
+    $('brush').value='Erase details';
+    Landscape.stroke(g,[0,0,0],{});
+    return [parts.length,parts[0].points.at(-1)[0]<.5,parts[1].points[0][0]>.5,before,solid,blocked(0,0,0)];
+  });
+  expect(data).toEqual([2,true,true,false,true,false]);
+});
+
+test('opening a project preserves its environment and undo restores the previous asset library',async({page})=>{
+  const asset=await page.evaluate(()=>clone(objs[2]));
+  const project={format:'forge',version:1,assets:[asset],objects:[asset],environment:{sky:'Mist',quality:'fixed'}};
+  await page.locator('#file').setInputFiles({name:'example.forge.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(project))});
+  await expect(page.locator('#status')).toHaveText('Project opened');
+  await expect(page.locator('#hierarchy button')).toHaveCount(1);
+  await expect(page.locator('#assetList option')).toHaveCount(2);
+  await expect(page.locator('#quality')).toHaveValue('fixed');
+  await expect(page.locator('[data-sky="Mist"]')).toHaveAttribute('aria-pressed','true');
+  await page.locator('#undo').click();
+  await expect(page.locator('#assetList option')).toHaveCount(1);
+  await expect(page.locator('#hierarchy button')).toHaveCount(5);
+  await expect(page.locator('#quality')).toHaveValue('auto');
+  await page.locator('#redo').click();
+  await expect(page.locator('#assetList option')).toHaveCount(2);
+  await expect(page.locator('#hierarchy button')).toHaveCount(1);
+  await expect(page.locator('#quality')).toHaveValue('fixed');
+});
+
+test('Play measures real frame intervals and draws color, and Stop restores editor picking',async({page,browserName})=>{
+  test.setTimeout(55000);
+  await page.locator('#play').click();
+  await page.waitForFunction(()=>player?.gait&&frameStats.triangles>40000);
+  await page.locator('#fps').click();
+  await expect(page.locator('#perf')).toBeVisible();
+  await expect(page.locator('#frameMedian')).toContainText('ms');
+  await page.keyboard.down('w');
+  await page.waitForFunction(()=>Math.abs(player.z)>.3);
+  await page.keyboard.up('w');
+  const result=await page.evaluate(async()=>{
+    let times=[];
+    for(let i=0;i<24;i++)times.push(await new Promise(resolve=>requestAnimationFrame(resolve)));
+    const ms=times.slice(1).map((t,i)=>t-times[i]).sort((a,b)=>a-b);
+    const surface=gpuActive&&!babActive?gpuCanvas:cv;
+    const sample=document.createElement('canvas');sample.width=64;sample.height=36;
+    const ctx=sample.getContext('2d');
+    ctx.drawImage(surface,0,0,64,36);
+    const px=ctx.getImageData(0,0,64,36).data;
+    let opaque=0;
+    for(let i=0;i<px.length;i+=4)if(px[i+3]&&px[i]+px[i+1]+px[i+2]>60)opaque++;
+    return {backend:$('renderer').textContent,median:ms[11],p95:ms[21],frames:times.length,
+      width:depthW,height:depthH,triangles:frameStats.triangles,opaque,gpuError:gpuActive?gpu.gl.getError():0};
+  });
+  console.log('Forge Play browser sample',browserName,JSON.stringify(result));
+  expect(result.opaque).toBeGreaterThan(800);
+  expect(result.gpuError).toBe(0);
+  if(browserName==='chromium')await expect(page.locator('.playSurface')).toBeVisible();
+  await page.locator('#fps').click();
+  await page.locator('#play').click();
+  await expect(page.locator('.playSurface')).toBeHidden();
+  await page.waitForFunction(()=>!playing&&hit(...project([0,0,2]))===objs[0].id);
+});

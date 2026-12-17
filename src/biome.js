@@ -2,6 +2,22 @@
 
 const Biome=(()=>{
   const tau=Math.PI*2;
+  const foliage=new WeakMap();
+  // The authored angle doubles as an item-specific seed. Erasing one item
+  // keeps the size, color and shape of every other plant stable.
+  function decoration(o,item,local,y,key){
+    const [type,x,z,s,a]=local;
+    const old=foliage.get(item);
+    if(old?.key===key&&old.y===y)return old.data;
+    const r=Landscape.random(Math.floor(a*1e8));
+    const b=Scenery.builder(o,true);
+    if(type==='Forest')Scenery.tree(b,x,y,z,s,a,r);
+    else if(type==='Grass')Scenery.grass(b,x,y,z,s,a,r);
+    else Scenery.rock(b,x,y,z,s,a,r,type==='Cliffs');
+    const data=b.finish();
+    foliage.set(item,{key,y,data});
+    return data;
+  }
   function material(o,paths,items,props,fast){
     const dim=fast?256:512,sx=dim/o.scale[0],sz=dim/o.scale[2];
     const rand=Landscape.random(o.world?.seed??o.id);
@@ -127,14 +143,16 @@ const Biome=(()=>{
         details.add([a,b,[b[0],-top,b[2]],[a[0],-top,a[2]]],'#977751');
       }
     }
-    for(const [type,x,z,s,a] of items){
-      const y=altitude(x,z);
-      if(type==='Forest')Scenery.tree(details,x,y,z,s,a,rand);
-      else if(type==='Grass')Scenery.grass(details,x,y,z,s,a,rand);
-      else Scenery.rock(details,x,y,z,s,a,rand,type==='Cliffs');
+    const key=[o.pos,o.rot,o.scale,lighting.dir,lighting.ambient,lighting.power].join('|');
+    for(let i=0;i<items.length;i++){
+      const local=items[i],y=altitude(local[1],local[2]);
+      details.append(decoration(o,o.world.items[i],local,y,key));
     }
+    const waterStart=details.count();
     for(const path of paths)if(path.type==='River')river(details,path,altitude,rand);
-    return [ground.finish(material(o,paths,items,props,fast)),details.finish()];
+    const decor=details.finish();
+    if(waterStart<details.count())decor.waterStart=waterStart;
+    return [ground.finish(material(o,paths,items,props,fast)),decor];
   }
 
   function river(b,{width,points},height,random){

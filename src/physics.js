@@ -11,23 +11,72 @@ function topAt(x, z, maxY) {
     if (Math.abs(x - o.pos[0]) <= o.scale[0] / 2 + .22 && Math.abs(z - o.pos[2]) <= o.scale[2] / 2 + .22) {
       let t = o.pos[1] + o.scale[1] / 2;
       if (o.type === 'ground' && o.heights) {
-        let u = clamp((x - o.pos[0]) / o.scale[0] + .5, 0, 1) * TN,
-          v = clamp((z - o.pos[2]) / o.scale[2] + .5, 0, 1) * TN,
-          i = Math.min(TN - 1, Math.floor(u)),
-          j = Math.min(TN - 1, Math.floor(v)),
-          f = u - i,
-          g = v - j,
-          h = o.heights,
-          k = j * (TN + 1) + i;
-        t += f <= g ? h[k] * (1 - g) + h[k + TN + 1] * (g - f) + h[k + TN + 2] * f : h[k] * (1 - f) + h[k + 1] * (f - g) + h[k + TN + 2] * g;
+        t+=terrainHeight(o,(x-o.pos[0])/o.scale[0]+.5,(z-o.pos[2])/o.scale[2]+.5);
       }
       if (t <= maxY) y = Math.max(y, t);
     }
   }
   return y;
 }
-function blocked(x, z, y) {
-  return objs.some(o => Landscape.blockedBy(o, x, z, y) || o.type === 'box' && o.rot.every(v => Math.abs(v % 360) < .001) && Math.abs(x - o.pos[0]) < o.scale[0] / 2 + .3 && Math.abs(z - o.pos[2]) < o.scale[2] / 2 + .3 && y < o.pos[1] + o.scale[1] / 2 - .04 && y + 1.8 > o.pos[1] - o.scale[1] / 2);
+// Broad-phase index for painted trunks and solid outcrops. One terrain
+// edit invalidates its own cells. Grass and small pebbles remain traversable.
+const TerrainCollision=(()=>{
+  const cache=new WeakMap(),cellSize=3;
+  function key(x,z){return Math.floor(x/cellSize)*65536+Math.floor(z/cellSize)}
+  function build(o,signature){
+    const cells=new Map();
+    for(const [type,u,v,s] of o.world.items){
+      if(type==='Grass'||type==='Rocks'&&s<.7)continue;
+      const x=o.pos[0]+(u-.5)*o.scale[0],z=o.pos[2]+(v-.5)*o.scale[2];
+      const top=o.pos[1]+o.scale[1]*.5+terrainHeight(o,u,v);
+      const radius=.22+s*(type==='Forest'?.15:.65);
+      const height=s*(type==='Forest'?2.7:type==='Cliffs'?1.7:.57);
+      const shape={x,z,radius,bottom:top-.15,top:top+height};
+      for(let i=Math.floor((x-radius)/cellSize);i<=Math.floor((x+radius)/cellSize);i++)
+        for(let j=Math.floor((z-radius)/cellSize);j<=Math.floor((z+radius)/cellSize);j++){
+          const k=i*65536+j;
+          if(!cells.has(k))cells.set(k,[]);
+          cells.get(k).push(shape);
+        }
+    }
+    cache.set(o,{cells,signature});
+    return cells;
+  }
+  function solid(o,x,z,y){
+    if(!o.world?.items.length||o.rot.some(v=>v%360))return false;
+    const signature=[o.pos,o.scale,Landscape.revision(o)].join('|');
+    const old=cache.get(o);
+    const cells=old?.signature===signature?old.cells:build(o,signature);
+    const nearby=cells.get(key(x,z));
+    if(!nearby)return false;
+    for(const shape of nearby){
+      if(y+1.8<shape.bottom||y>shape.top-.03)continue;
+      const d=(x-shape.x)**2+(z-shape.z)**2;
+      if(d>=shape.radius**2)continue;
+      // Let the player walk out if they spawn inside a hand-painted object.
+      if(player&&d>(player.x-shape.x)**2+(player.z-shape.z)**2)continue;
+      return true;
+    }
+    return false;
+  }
+  return {solid};
+})();
+function blocked(x,z,y) {
+  for (const o of objs) {
+    if (o.type==='ground') {
+      if (TerrainCollision.solid(o,x,z,y)) return true;
+      const t=Landscape.groundAt(o,{pos:[x,y,z]});
+      if(t!==null&&t>y+.35&&y+1.8>o.pos[1]-o.scale[1]*.5) return true;
+    } else if (o.type==='tree') {
+      const radius=.24+.15*Math.max(o.scale[0],o.scale[2]);
+      if(y<o.pos[1]+2.4*o.scale[1]&&y+1.8>o.pos[1]&&(x-o.pos[0])**2+(z-o.pos[2])**2<radius*radius)return true;
+    } else if (o.type==='landmark') {
+      if(Landscape.blockedBy(o,x,z,y))return true;
+    } else if(o.type==='box'&&o.rot.every(v=>Math.abs(v%360)<.001)&&
+      Math.abs(x-o.pos[0])<o.scale[0]/2+.3&&Math.abs(z-o.pos[2])<o.scale[2]/2+.3&&
+      y<o.pos[1]+o.scale[1]/2-.04&&y+1.8>o.pos[1]-o.scale[1]/2)return true;
+  }
+  return false;
 }
 function advancePlayer(dt) {
   let p = player;

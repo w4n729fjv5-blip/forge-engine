@@ -10,6 +10,7 @@ const Scenery=(()=>{
     const axis=[[1,0,0],[0,1,0],[0,0,1]].map((p,k)=>V(transform(ground?p.map(x=>x/o.scale[k]):p,o),o.pos));
     const translate=p=>o.pos.map((x,i)=>x+p[0]*axis[0][i]+p[1]*axis[1][i]+p[2]*axis[2][i]);
     const light=lighting.dir;
+    const golden=$('skyStyle').value==='Dusk'||$('skyStyle').value==='Dawn';
     function add(points,color,flip=false,custom=null,coords=null){
       const world=points.map(translate);
       const normal=norm(cross(V(world[1],world[0]),V(world[2],world[0])));
@@ -24,7 +25,10 @@ const Scenery=(()=>{
         const glow=Math.max(0,-n[1])*.1;
         const strength=fill+direct;
         const c=base;
-        rgb.push(Math.min(255,c[0]*(strength*.91+direct*.2+glow)),
+        if(golden&&color===glass){
+          const edge=points[i][1]>points[0][1];
+          rgb.push(255,edge?180:211,edge?86:134);
+        }else rgb.push(Math.min(255,c[0]*(strength*.91+direct*.2+glow)),
                  Math.min(255,c[1]*(strength+.035+glow*.6)),
                  Math.min(255,c[2]*(fill*1.25+direct*.78+.075+glow*.3)));
         positions.push(...world[i]);
@@ -65,12 +69,20 @@ const Scenery=(()=>{
       }
       if(layers.at(-1)[1]>0)add(prev.reverse(),color);
     }
+    // Concatenate cached decorations without allocating new face descriptions.
+    function append(mesh){
+      const start=positions.length/3;
+      for(let i=0;i<mesh.positions.length;i++){
+        positions.push(mesh.positions[i]);rgb.push(mesh.rgb[i]);
+      }
+      for(let i=0;i<mesh.index.length;i++)index.push(start+mesh.index[i]);
+    }
     function finish(texture=null){
       const verts=new Float32Array(positions),colors=new Uint8ClampedArray(rgb);
       const ids=positions.length/3<65536?new Uint16Array(index):new Uint32Array(index);
       return {positions:verts,rgb:colors,index:ids,uv:uv.length?new Float32Array(uv):null,texture,id:o.id};
     }
-    return {add,block,beam,rings,finish};
+    return {add,block,beam,rings,append,finish,count:()=>positions.length/3};
   }
 
   const wood='#77462d',dark='#492d28',edge='#ad6b39',plaster='#f9e8ba',glass='#294653';
@@ -123,6 +135,7 @@ const Scenery=(()=>{
     }
     const at=(r,v,d,a)=>[r*cos(a)-v*sin(a),4.46+r*sin(a)+v*cos(a),d];
     block([0,4.46,1.34],[.24,.24,.88],dark);
+    const bladeStart=b.count();
     for(let j=0;j<4;j++){
       const a=.57+tauj(j);
       function slat(x,y,w,h,c,z){block(at(x,y,z,a),[w,h,.064],c,0,a)}
@@ -139,7 +152,9 @@ const Scenery=(()=>{
     function tauj(j){return j*Math.PI/2}
     block([0,4.46,1.93],[.44,.44,.21],wood,0,.57);
     block([0,4.46,2.09],[.22,.22,.14],'#e4a245',0,.57);
-    return b.finish();
+    const mesh=b.finish();
+    mesh.blades={first:bladeStart,hub:transform([0,4.46,1.82],o),axis:norm(V(transform([0,0,1],o),o.pos))};
+    return mesh;
   }
   function cottage(o){
     const b=builder(o),{block,beam,add}=b;

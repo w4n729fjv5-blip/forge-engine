@@ -18,7 +18,7 @@ const Workspace=(()=>{
     Cliffs:'Place outcrops. Strength controls their height.',
     Road:'Drag a path to smooth the grade and lay an earth track.',
     River:'Carve a shallow channel with a water surface. Radius sets its half-width.',
-    'Erase details':'Remove nearby plants, rocks and intersecting paths. Undo restores the last stroke. Carved heights stay in place.',
+    'Erase details':'Erase nearby plants, rocks and sections of paths. Previous height changes stay in place.',
     Raise:'Hold or drag to build up the surface.',Lower:'Hold or drag to lower the surface.',
     Smooth:'Soften sharp changes in elevation.',Flatten:'Level the ground to the height of your first touch.',
     Paint:'Paint the selected material onto the terrain.','Erase paint':'Restore the base terrain material.'
@@ -100,6 +100,8 @@ const Workspace=(()=>{
   }
   function generator(on){
     $('generator').hidden=!on;$('brushes').hidden=on;
+    $('brushPanel').classList.toggle('generating',on);
+    hoverPoint=null;invalidate();
     $('createTerrain').classList.toggle('active',on);$('drawTerrain').classList.toggle('active',!on);
     const g=targetGround();
     $('generateNote').textContent=g?'Replace terrain and painted features on “'+g.name+'”. Placed objects stay. Undo reverses generation.':'Add a new 36 m landscape to this scene.';
@@ -114,7 +116,9 @@ const Workspace=(()=>{
     if(!g){g=obj('ground','Landscape',[0,-1,0],[36,2,36],'#91b759');objs.push(g)}
     const seed=clamp(Math.trunc(+$('seed').value),0,999999);
     $('seed').value=seed;delete g.paint;
+    const grounded=Landscape.anchors(g,objs);
     Landscape.generate(g,$('biome').value,seed,+$('relief').value,+$('density').value);
+    Landscape.reseat(g,grounded);
     Landscape.change(g);selected=g.id;
     refresh();generator(false);status('Landscape generated · Seed '+seed+' · Undo to restore');
   }
@@ -143,6 +147,7 @@ const Workspace=(()=>{
     $('roll').onclick=()=>$('seed').value=Math.floor(Math.random()*1e6);
     $('generate').onclick=generate;
     $('terrain').onclick=()=>{setMode('terrain');show('Right',true);generator(false)};
+    $('terrainMap').onclick=()=>cameraView('top');
   }
   function cameraView(name){
     if(studio&&objs[0]?.actor)return Actors.focus();
@@ -153,6 +158,10 @@ const Workspace=(()=>{
     }else{
       cam.pitch=name==='top'?1.565:.04;
       cam.yaw=name==='side'?Math.PI/2:0;
+      if(name==='top'&&ground&&mode==='terrain'){
+        cam.target=[ground.pos[0],ground.pos[1]+ground.scale[1]/2,ground.pos[2]];
+        cam.dist=Math.min(124,1.18*Math.max(ground.scale[0],ground.scale[2])+Math.max(0,...(ground.heights||[])));
+      }
     }
     $('viewName').textContent=({home:'Perspective',top:'Top view',front:'Front view',side:'Side view'})[name];
     invalidate();
@@ -202,7 +211,7 @@ const Workspace=(()=>{
       $('viewName').textContent='Perspective';wasStudio=!!studio;
     }
     body.classList.toggle('terrainMode',isTerrain);
-    if(isTerrain&&$('brushPanel').hidden)show('Right',true);
+    if(isTerrain&&$('brushPanel').hidden){show('Right',true);document.querySelector('.detailScroll').scrollTop=0;}
     $('sceneTab').classList.toggle('active',!isTerrain);
     $('sceneCount').textContent=objs.length;
     $('panelTitle').textContent=isTerrain?'Terrain':o?'Inspector':'Scene settings';

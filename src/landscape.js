@@ -86,7 +86,7 @@ const Landscape=(()=>{
       const used=[];
       for(let j=0;j<count*density;j++){
         const x=(r()-.5)*35.6,z=(r()-.5)*35.6;
-        if(Math.hypot(x,z)<2.5||z>8||valley&&z>2&&Math.abs(x)<6&&type==='Forest')continue;
+        if(Math.hypot(x,z)<2.5||valley&&z>8||z>2&&z<16&&Math.abs(x)<6&&type==='Forest')continue;
         if(valley&&type!=='Grass'&&Math.abs(x)<5.6&&z>-5.4&&z<3)continue;
         if(valley&&((Math.abs(x+2.35)<1.8&&Math.abs(z+2.8)<1.8)||(Math.abs(x-3.42)<2.3&&Math.abs(z+3.35)<2)))continue;
         if(paths.some(p=>along(x,z,p.points)<p.width*.53+(type==='Forest'?.6:.09)))continue;
@@ -147,6 +147,61 @@ const Landscape=(()=>{
     return [g,landmark('mill',-2.35,0,-2.8,12),landmark('lodge',3.42,0,-3.35,-16),
       landmark('bridge',3.23,.04,2.02,-25),obj('tree','Copper maple',[-5.15,0,1.02],[1.09,1.09,1.09],'#df7228')];
   }
+  function groundAt(g,o){
+    const [u,v]=uv(g,o.pos[0]-g.pos[0],o.pos[2]-g.pos[2]);
+    if(u<0||u>1||v<0||v>1||g.rot.some(v=>v%360))return null;
+    return g.pos[1]+g.scale[1]/2+terrainHeight(g,u,v);
+  }
+  function anchors(g,scene){
+    const result=[];
+    for(const o of scene){
+      if(o.type!=='tree'&&o.type!=='landmark'&&!isPlayable(o))continue;
+      const y=groundAt(g,o);
+      if(y!==null&&Math.abs(o.pos[1]-y)<.4)result.push([o,o.blueprint==='bridge'?.04:0]);
+    }
+    return result;
+  }
+  function reseat(g,list){
+    for(const [o,offset] of list)o.pos[1]=groundAt(g,o)+offset;
+  }
+  // Clip only the span that enters the eraser. A path can split in two.
+  // The expanded radius accounts for the rounded caps at each new end.
+  function cutPaths(o,paths,x,z,radius){
+    const result=[];
+    for(const path of paths){
+      const r=radius+path.width*.5;
+      const points=path.points.map(p=>local(o,...p));
+      if(along(x,z,points)>=r){result.push(path);continue}
+      let span=[];
+      function flush(){
+        if(span.length>1)result.push({type:path.type,width:path.width,points:span});
+        span=[];
+      }
+      for(let i=1;i<points.length;i++){
+        const [ax,az]=points[i-1],dx=points[i][0]-ax,dz=points[i][1]-az;
+        const a=dx*dx+dz*dz;
+        if(a<1e-10)continue;
+        const b=(ax-x)*dx+(az-z)*dz,c=(ax-x)**2+(az-z)**2-r*r;
+        const discriminant=b*b-a*c;
+        const root=Math.sqrt(Math.max(0,discriminant));
+        const lo=clamp((-b-root)/a,0,1),hi=clamp((-b+root)/a,0,1);
+        const point=t=>uv(o,ax+t*dx,az+t*dz).map(q=>clamp(q,0,1));
+        if(!span.length)span.push(path.points[i-1]);
+        if(hi-lo>.000001){
+          if(lo>0)span.push(point(lo));
+          flush();
+          if(hi<1)span.push(point(hi));
+        }
+        if(span.length)span.push(path.points[i]);
+      }
+      flush();
+    }
+    if(result.length>100||result.reduce((n,p)=>n+p.points.length,0)>2500){
+      status('Path limit reached · Undo or erase an entire short path first');
+      return paths;
+    }
+    return result;
+  }
   function stroke(o,point,drag){
     const kind=$('brush').value,radius=+$('radius').value,power=+$('strength').value;
     const x=point[0]-o.pos[0],z=point[2]-o.pos[2],w=o.world??=empty(o.id);
@@ -162,7 +217,7 @@ const Landscape=(()=>{
       const X=from[0]+(x-from[0])*step/n,Z=from[1]+(z-from[1])*step/n;
       if(kind==='Erase details'){
         w.items=w.items.filter(a=>{const [px,pz]=local(o,a[1],a[2]);return Math.hypot(px-X,pz-Z)>radius});
-        w.paths=w.paths.filter(p=>along(X,Z,p.points.map(q=>local(o,...q)))>radius+p.width*.5);
+        w.paths=cutPaths(o,w.paths,X,Z,radius);
       }else if(trails.includes(kind)){
         if(!pen.path){
           if(w.paths.length>=100){status('Trail limit reached · Erase details to make room');break}
@@ -249,6 +304,6 @@ const Landscape=(()=>{
     const [a,b]=localAt(o,x,z);
     return Math.abs(a)<2.08&&Math.abs(b)<.79?o.pos[1]+o.scale[1]*(.14+.16*(1-(a/2.08)**2)):-Infinity;
   }
-  return {generate,starter,landmark,types,tools,validate,random,local,change,stroke,intersect,surface,blockedBy,bridgeHeight,
+  return {generate,starter,anchors,reseat,groundAt,landmark,types,tools,validate,random,local,change,stroke,intersect,surface,blockedBy,bridgeHeight,
     revision:o=>revisions.get(o)||0};
 })();

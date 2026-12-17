@@ -2,7 +2,7 @@
 
 function draw() {
   let rect = cv.getBoundingClientRect(),
-    dpr = Math.min(devicePixelRatio || 1, 2);
+    dpr = Math.min(devicePixelRatio || 1, playing ? 1 : 2);
   W = rect.width;
   H = rect.height;
   if (W < 1 || H < 1) return;

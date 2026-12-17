@@ -114,6 +114,13 @@
     </div>
     <select id="quick" aria-label="Select object" hidden></select><button id="quickAdd" hidden>Box</button>
     <div class="hint" id="hint"></div>
+    <section id="perf" hidden aria-label="Frame timing">
+      <div><strong>Frame timing</strong><span id="frameTarget">60 FPS target</span></div>
+      <canvas id="frameGraph" width="432" height="88" aria-label="Frame times for the last 120 frames"></canvas>
+      <div><span>Median</span><b id="frameMedian">—</b><span>95th %</span><b id="frameSlow">—</b></div>
+      <div><span>3D buffer</span><b id="frameBuffer">—</b></div>
+      <div><span>Triangles</span><b id="frameTris">—</b></div>
+    </section>
     <div class="pad" aria-label="Game controls">
       <button data-key="w" aria-label="Forward">▲</button><button data-key="a" aria-label="Left">◀</button>
       <button data-key="s" aria-label="Backward">▼</button><button data-key="d" aria-label="Right">▶</button>
@@ -130,7 +137,7 @@
     </div>
     <div class="detailScroll">
       <div id="brushPanel" hidden>
-        <div class="segment"><button id="drawTerrain" class="active">Brushes</button><button id="createTerrain">Generate</button></div>
+        <div class="segment"><button id="drawTerrain" class="active">Brushes</button><button id="createTerrain">Generate</button><button class="icon" aria-label="Frame terrain from above" title="Frame terrain from above (7)" id="terrainMap" data-i="focus"></button></div>
         <div id="brushes">
           <select id="brush" aria-label="Terrain brush" hidden></select>
           <h3>Landscape</h3>
@@ -175,7 +182,7 @@
   </aside>
 </main>
 
-<footer><span id="status" role="status">Projects saved on this device</span><span class="spacer"></span><span id="renderer">Renderer: Auto</span><span id="fps">FPS: idle</span></footer>
+<footer><span id="status" role="status">Projects saved on this device</span><span class="spacer"></span><span id="renderer">Renderer: Auto</span><button type="button" id="fps" aria-controls="perf" aria-expanded="false" aria-label="Toggle frame timing">FPS: idle</button></footer>
 
 <dialog id="assetsDialog">
   <div class="dialogHeader"><h2>Asset browser</h2><button data-close class="icon" data-i="close" aria-label="Close assets"></button></div>
@@ -230,6 +237,7 @@
 <script src="src/project.js"></script>
 <script src="src/physics.js"></script>
 <script src="src/studio.js"></script>
+<script src="src/frame-meter.js"></script>
 <script src="src/runtime.js"></script>
 </body>
 </html>

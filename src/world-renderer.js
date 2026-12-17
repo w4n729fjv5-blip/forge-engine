@@ -12,7 +12,7 @@ const WorldRenderer=(()=>{
     average+=(Math.min(elapsed,90)-average)*.08;
     if(++samples<(gpuActive?24:6))return;
     samples=0;
-    if(average>20)scale=Math.max(.65,scale-.1);
+    if(average>20)scale=Math.max(gpuActive?.65:.5,scale-.1);
     if(average<17.4)scale=Math.min(1,scale+.05);
   }
   function ratio(gpu=true){
@@ -36,7 +36,7 @@ const WorldRenderer=(()=>{
   function begin(){
     batches.length=0;
     if(studio)return;
-    light=[lighting.dir,lighting.ambient,lighting.power].join(',');
+    light=[$('skyStyle').value,lighting.dir,lighting.ambient,lighting.power].join(',');
     haze=+$('haze').value;
     const casters=[],sig=[];
     for(const o of objs){
@@ -133,11 +133,24 @@ const WorldRenderer=(()=>{
     out vec2 vUV;
     out vec3 vColor;
     out float vDistance,z;
+    uniform float clock;
+    uniform int bladeStart,waterStart;
+    uniform vec3 hub,axis;
     void main(){
-      vec3 p=position-viewpoint;
+      vec3 pos=position;
+      if(gl_VertexID>=bladeStart){
+        vec3 v=pos-hub;
+        float a=-clock*.32;
+        pos=hub+v*cos(a)+cross(axis,v)*sin(a)+axis*dot(axis,v)*(1.-cos(a));
+      }
+      vec3 p=pos-viewpoint;
       z=dot(p,forward);
       gl_Position=vec4(dot(p,right)*projection.x,dot(p,up)*projection.y,1.00012*z-.240014,z);
       vColor=color;vUV=uv;vDistance=length(p);
+      if(gl_VertexID>=waterStart && color.b>color.r*1.16 && color.g>color.r*1.15){
+        float ripple=sin(pos.x*4.8+pos.z*2.5+clock*1.65)+sin(pos.z*6.2-clock*1.44);
+        vColor+=vec3(.035,.059,.060)*ripple;
+      }
     }`;
   const nf=`#version 300 es
     precision highp float;
@@ -181,7 +194,7 @@ const WorldRenderer=(()=>{
     gl.linkProgram(program);
     if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program));
     const u={};
-    for(const k of ['viewpoint','forward','right','up','projection','id','surfaceMap','painted','highlight','haze','contacts[0]','contactCount','pixelScale'])
+    for(const k of ['viewpoint','forward','right','up','projection','id','surfaceMap','painted','highlight','haze','contacts[0]','contactCount','pixelScale','clock','bladeStart','waterStart','axis','hub'])
       u[k]=gl.getUniformLocation(program,k);
     return {program,u,entries:new Map()};
   }
@@ -222,6 +235,7 @@ const WorldRenderer=(()=>{
     gl.useProgram(program);
     gl.uniform2f(u.projection,2*focal/W,2*focal/H);
     gl.uniform2f(u.pixelScale,2/g.w,2/g.h);
+    gl.uniform1f(u.clock,playing?playAnimTime:0);
     for(const [name,value] of Object.entries({viewpoint:eye,forward,right,up}))gl.uniform3fv(u[name],value);
     Actors.contacts(gl,u);
     gl.uniform1f(u.haze,haze);gl.activeTexture(gl.TEXTURE0);gl.uniform1i(u.surfaceMap,0);
@@ -229,6 +243,12 @@ const WorldRenderer=(()=>{
       let e=entries.get(d);
       if(!e){e=upload(gl,d);entries.set(d,e)}
       gl.bindVertexArray(e.vao);
+      const end=d.positions.length/3;
+      gl.uniform1i(u.bladeStart,d.blades?.first??end);
+      gl.uniform1i(u.waterStart,d.waterStart??end);
+      if(d.blades){
+        gl.uniform3fv(u.axis,d.blades.axis);gl.uniform3fv(u.hub,d.blades.hub);
+      }
       gl.bindTexture(gl.TEXTURE_2D,e.texture||g.white);
       gl.uniform1f(u.painted,d.texture?1:0);gl.uniform1f(u.id,d.id);
       gl.uniform1f(u.highlight,d.id===selected&&!playing&&mode!=='terrain'&&objs.find(o=>o.id===selected)?.type!=='ground' ? .16 : 0);
@@ -237,7 +257,7 @@ const WorldRenderer=(()=>{
     }
     gl.bindVertexArray(g.vao);gl.useProgram(g.p);
   }
-  function software(data,width,height,depth,pick){
+  function renderStatic(data,width,height,depth,pick){
     for(const d of batches){
       const p=d.positions,screen=d.screen??=new Float32Array(p.length),src=d.source;
       if(d.rgb===src)d.rgb=new Uint8ClampedArray(p.length);
@@ -257,9 +277,31 @@ const WorldRenderer=(()=>{
         rgb[i+1]=src[i+1]+mist*(217-src[i+1]);
         rgb[i+2]=src[i+2]+mist*(224-src[i+2]);
       }
-      Raster.draw(d,d.id,data,width,height,depth,pick,true);
+      if(d.texture)Raster.terrain(d,d.id,data,width,height,depth,pick);
+      else Raster.flat(d,d.id,data,width,height,depth,pick);
       frameStats.triangles+=d.index.length/3;
     }
+  }
+  // With a fixed camera, walking animations and the brush cursor can reuse
+  // the last opaque color, depth and object id layers. Dynamic faces opt out.
+  let retained;
+  function software(data,width,height,depth,pick){
+    if(!batches.length||faces.length){retained=null;renderStatic(data,width,height,depth,pick);return}
+    const key=[width,height,eye,forward,focal,haze].join('|');
+    const hit=retained?.key===key&&retained.meshes.length===batches.length&&batches.every((d,i)=>retained.meshes[i]===d);
+    if(hit){
+      data.set(retained.pixels);depth.set(retained.z);pick.set(retained.ids);
+      frameStats.triangles+=retained.triangles;
+      return;
+    }
+    const count=frameStats.triangles;
+    renderStatic(data,width,height,depth,pick);
+    if(!retained||retained.z.length!==depth.length){
+      retained={pixels:data.slice(),z:depth.slice(),ids:pick.slice()};
+    }else{
+      retained.pixels.set(data);retained.z.set(depth);retained.ids.set(pick);
+    }
+    retained.key=key;retained.meshes=batches.slice();retained.triangles=frameStats.triangles-count;
   }
   return {begin,handles,babylon,gpu,software,dispose,ratio,budget};
 })();

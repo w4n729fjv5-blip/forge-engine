@@ -10,6 +10,7 @@ function xy(e) {
 }
 cv.onpointerdown = e => {
   e.preventDefault();
+  cv.focus({preventScroll:true});
   cv.setPointerCapture(e.pointerId);
   let p = xy(e);
   pointers.set(e.pointerId, p);
@@ -23,7 +24,7 @@ cv.onpointerdown = e => {
     return;
   }
   if (pointers.size > 2) return;
-  let id = mode === 'terrain' ? Landscape.surface(p)?.g.id : hit(...p),
+  let id = playing ? null : mode === 'terrain' ? Landscape.surface(p)?.g.id : hit(...p),
     o = objs.find(o => o.id === id),
     current = objs.find(o => o.id === selected);
   if (!playing && mode === 'meshMode' && e.button === 0) {
@@ -50,7 +51,7 @@ cv.onpointerdown = e => {
     if (o) select(o.id);
     return;
   }
-  if (mode === 'terrain' && !playing && e.button === 0 && !e.shiftKey) {
+  if (mode === 'terrain' && !playing && $('generator').hidden && e.button === 0 && !e.shiftKey) {
     if (o?.type === 'ground' && o.rot.every(v => Math.abs(v % 360) < .001)) {
       let point = terrainPoint(o, p);
       if (!point) return;
@@ -80,17 +81,17 @@ cv.onpointerdown = e => {
     moved: false,
     pan: e.shiftKey || e.button === 1 || mode === 'pan'
   };
-  if (!playing && mode === 'select' && e.button === 0 && o) select(o.id);
+  // Select on release so orbit and two-finger navigation leave selection alone.
 };
 cv.onpointermove = e => {
   let p = xy(e);
-  if (mode === 'terrain' && !playing) hoverPoint = p;
+  if (mode === 'terrain' && !playing && $('generator').hidden) hoverPoint = p;
   if (!pointers.has(e.pointerId)) return;
   pointers.set(e.pointerId, p);
   if (pointers.size === 2) {
     let [a, b] = pointers.values(),
       d = Math.hypot(...V(a, b));
-    if (pinch > 0) cam.dist = clamp(cam.dist * pinch / Math.max(d, 1), studio && (objs[0]?.actor || objs[0]?.human) ? .32 : 2, 65);
+    if (pinch > 0) cam.dist = clamp(cam.dist * pinch / Math.max(d, 1), studio && (objs[0]?.actor || objs[0]?.human) ? .32 : 2, 124);
     if (!playing && pinchMid) {
       const mid = a.map((v, i) => (v + b[i]) * .5);
       cam.target = cam.target.map((v, i) => v + cam.dist / focal * (-right[i] * (mid[0] - pinchMid[0]) + up[i] * (mid[1] - pinchMid[1])));
@@ -176,7 +177,7 @@ cv.onpointercancel = end;
 cv.oncontextmenu = e => e.preventDefault();
 cv.onwheel = e => {
   e.preventDefault();
-  cam.dist = clamp(cam.dist * Math.exp(e.deltaY * .001), studio && (objs[0]?.actor || objs[0]?.human) ? .32 : 2, 65);
+  cam.dist = clamp(cam.dist * Math.exp(e.deltaY * .001), studio && (objs[0]?.actor || objs[0]?.human) ? .32 : 2, 124);
 };
 cv.addEventListener('wheel', e => e.preventDefault(), {
   passive: false
@@ -214,8 +215,8 @@ $('focus').onclick = () => {
   cam.target = transform(bounds.center, o);
   cam.dist = Math.max(2.5, bounds.radius * Math.max(...o.scale) * 2.06);
 };
-$('zoomIn').onclick = () => cam.dist = clamp(cam.dist * .8, studio && (objs[0]?.actor || objs[0]?.human) ? .32 : 2, 65);
-$('zoomOut').onclick = () => cam.dist = clamp(cam.dist * 1.25, studio && (objs[0]?.actor || objs[0]?.human) ? .32 : 2, 65);
+$('zoomIn').onclick = () => cam.dist = clamp(cam.dist * .8, studio && (objs[0]?.actor || objs[0]?.human) ? .32 : 2, 124);
+$('zoomOut').onclick = () => cam.dist = clamp(cam.dist * 1.25, studio && (objs[0]?.actor || objs[0]?.human) ? .32 : 2, 124);
 for (let t of ['Cube', 'Sphere', 'Tree', 'Ground']) $('add' + t).onclick = () => add(t === 'Cube' ? 'box' : t.toLowerCase());
 $('quickAdd').onclick = () => add('box');
 $('layout').onclick = () => {
@@ -225,13 +226,13 @@ $('layout').onclick = () => {
 };
 $('undo').onclick = () => {
   if (history.length && !playing) {
-    future.push(snap());
+    future.push(historyEntry(history.at(-1).kind));
     restore(history.pop());
   }
 };
 $('redo').onclick = () => {
   if (future.length && !playing) {
-    history.push(snap());
+    history.push(historyEntry(future.at(-1).kind));
     restore(future.pop());
   }
 };

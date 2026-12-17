@@ -15,6 +15,12 @@ let gpu = null,
     cached: 0
   };
 const gpuCanvas = document.createElement('canvas');
+// During play the browser composites WebGL over the sky. The editor still
+// composites into one canvas to draw handles and provide pixel inspection.
+gpuCanvas.className = 'playSurface';
+gpuCanvas.setAttribute('aria-hidden', 'true');
+gpuCanvas.hidden = true;
+cv.after(gpuCanvas);
 function initGPU() {
   const gl = gpuCanvas.getContext('webgl2', {
     alpha: true,
@@ -129,7 +135,6 @@ function gpuRender() {
     gl.bindRenderbuffer(gl.RENDERBUFFER, g.depth);
     gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, w, h);
     gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, g.depth);
-    gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1, gl.COLOR_ATTACHMENT2]);
     if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) throw Error('GPU framebuffer incomplete');
   }
   let groups = new Map();
@@ -141,7 +146,9 @@ function gpuRender() {
     for (let j = 1; j < f.pts.length - 1; j++) for (let k of [0, j, j + 1]) arr.push(...f.pts[k], ...(f.normals?.[k] || f.n), ...rgb, ...(f.uv?.[k] || [0, 0]), f.id > 0 ? f.id : 0);
   }
   gl.bindFramebuffer(gl.FRAMEBUFFER, g.frame);
-  gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1, gl.COLOR_ATTACHMENT2]);
+  // Play never picks scene geometry. Avoid writing two full-size auxiliary buffers.
+  gl.drawBuffers(playing ? [gl.COLOR_ATTACHMENT0,gl.NONE,gl.NONE] :
+    [gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1, gl.COLOR_ATTACHMENT2]);
   gl.viewport(0, 0, w, h);
   gl.clearColor(0, 0, 0, 0);
   gl.clearDepth(1);
@@ -204,7 +211,7 @@ function gpuRender() {
   gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
   gl.blitFramebuffer(0, 0, w, h, 0, 0, w, h, gl.COLOR_BUFFER_BIT, gl.NEAREST);
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-  ctx.drawImage(gpuCanvas, 0, 0, W, H);
+  if (!playing) ctx.drawImage(gpuCanvas, 0, 0, W, H);
   depthW = w;
   depthH = h;
   gpuLastPick = null;
@@ -657,11 +664,13 @@ function depthDraw() {
     } catch (e) {
       gpuWanted = false;
       gpuCollect = false;
+      gpuCanvas.hidden = true;
       console.warn('Forge CPU fallback', e);
       invalidate();
       return;
     }
   }
+  gpuCanvas.hidden = !(playing && gpuActive && !babActive);
   if (!gpuActive && !gpuCollect) cpuDepthDraw();
   $('renderer').textContent = gpuActive ? babActive ? 'Renderer: Babylon GPU' : 'Renderer: GPU' : 'Renderer: CPU';
 }

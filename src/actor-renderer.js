@@ -234,6 +234,7 @@ void main(){
       Wayfarers.morph(d,face);
       projectSkin(o,d,bones,width,height);
       Raster.draw(d,o.id,data,width,height,depth,pick);
+      frameStats.triangles+=d.index.length/3;
     }
   }
   return {render,cpu};

@@ -126,7 +126,7 @@ $('file').onchange = async e => {
     if (p.format !== 'forge' || p.version !== 1) throw Error('Unsupported format');
     let a = validate(p.objects),
       newAssets = Array.isArray(p.assets) ? validate(p.assets.slice(0, 40)).filter(o => o.type !== 'ground') : [];
-    record();
+    record('project');
     objs = a;
     assets = newAssets;
     Workspace.applyEnvironment(p.environment);
@@ -134,6 +134,9 @@ $('file').onchange = async e => {
     assetUI();
     next = Math.max(0, ...objs.map(o => o.id)) + 1;
     selected = null;
+    $('sceneFilter').value = '';
+    Workspace.cameraView('home');
+    setMode('select');
     refresh();
     status('Project opened');
   } catch (e) {

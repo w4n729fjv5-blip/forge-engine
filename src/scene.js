@@ -44,10 +44,20 @@ function defaults() {
 function snap() {
   return JSON.stringify(objs);
 }
-function record() {
+// Snapshot the asset library only across project loads. Ordinary brush and
+// transform operations should not duplicate imported character data.
+function historyEntry(kind='scene') {
+  const entry = {kind,objects:snap(),selected};
+  if(kind==='project'){
+    entry.environment=Workspace.environment();
+    entry.assets=clone(assets);
+  }
+  return entry;
+}
+function record(kind='scene') {
   $('undo').disabled = false;
   $('redo').disabled = true;
-  history.push(snap());
+  history.push(historyEntry(kind));
   if (history.length > 60) history.shift();
   future = [];
 }
@@ -75,7 +85,13 @@ function refresh() {
   persist();
 }
 function restore(s) {
-  objs = JSON.parse(s);
+  if (s.kind==='project'){
+    Workspace.applyEnvironment(s.environment);
+    assets=s.assets;
+    persistAssets();assetUI();
+  }
+  if(typeof s==='string')objs=JSON.parse(s);
+  else{objs=JSON.parse(s.objects);selected=s.selected}
   next = Math.max(0, ...objs.map(o => o.id)) + 1;
   refresh();
 }
@@ -177,6 +193,7 @@ function renderUI() {
     h.append(b);
     q.append(new Option(o.name, o.id));
   }
+  h.classList.toggle('empty', ![...h.children].some(b=>!b.hidden));
   q.value = selected ?? '';
   let panel = $('inspector');
   panel.replaceChildren();
@@ -197,6 +214,7 @@ function renderUI() {
   name.setAttribute('aria-label', 'Object name');
   panel.append(name);
   $('studioPlayer').hidden = !(studio && isPlayable(o));
+  $('studioSave').classList.toggle('primary',!!studio&&!isPlayable(o));
   if (studio && o.actor) {
     Actors.inspect(panel, o);
     return;

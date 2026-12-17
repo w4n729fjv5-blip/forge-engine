@@ -10,6 +10,7 @@ function togglePlay() {
   invalidate();
   document.body.classList.toggle('playing', playing);
   Workspace.playButton();
+  FrameMeter.reset();
   for (let x of ['new', 'load', 'playerChoice']) $(x).disabled = playing;
   keys.clear();
   if (playing) {
@@ -161,7 +162,9 @@ function tick(now) {
   let wasDirty = sceneDirty,
     oldKey = lastFrameKey;
   draw();
-  if (wasDirty || playing || oldKey !== lastFrameKey) {
+  const rendered = wasDirty || playing || oldKey !== lastFrameKey;
+  FrameMeter.sample(now, rendered);
+  if (rendered) {
     fpsFrames++;
     lastRenderAt = now;
   }
