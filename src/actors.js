@@ -35,7 +35,7 @@ const Actors=(()=>{
   function advance(dt,now){
     if(!running)return;
     phase=(phase+dt*30*objs[0].actor.pace/Wf.frames[clip])%1;
-    if(!gpuWanted&&now-lastUpdate<100)return;
+    if(!gpuWanted&&now-lastUpdate<30)return;
     lastUpdate=now;
     const slider=$('actorTime');
     if(slider)slider.value=Math.round(phase*1000);
@@ -68,8 +68,7 @@ const Actors=(()=>{
     }
     const state=player?Wf.travel(player,o,playAnimTime):{clip:studio?Wf.clips[clip]:'Idle',phase:studio?phase:0};
     const item={o,d,rig,state};
-    if(gpuCollect)queue.push(item);
-    else ActorRenderer.cpu(item);
+    queue.push(item);
   }
   // A small, fixed set of soft ground contacts in the existing world shader.
   // Draw the player first so the contact is retained even in a crowd.
@@ -185,5 +184,6 @@ const Actors=(()=>{
     reset.className='full';
   }
   return {begin,open,focus,contacts,advance,enqueue,inspect,editor,background,present:()=>active,
+          drawCPU:(...args)=>ActorRenderer.cpu(queue,...args),
           drawGPU:g=>ActorRenderer.render(g,queue,detail)};
 })();

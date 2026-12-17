@@ -172,35 +172,95 @@ void main(){
     gl.bindTexture(gl.TEXTURE_2D_ARRAY,null);
     gl.bindVertexArray(null);
   }
-  // Use the existing software depth buffer on systems without WebGL2. Each vertex is
-  // transformed and projected once. Avoid constructing a fresh world transform for every triangle.
-  function cpu({o,d,rig,state}){
-    const {bones,face}=Wayfarers.pose(rig,o.actor,state);
-    Wayfarers.morph(d,face);
-    const colors=Wayfarers.palette(o.actor),n=d.pos.length/3;
-    const world=[],screen=[];
-    for(let i=0;i<n;i++){
-      const off=i*3,changed=off>=d.first&&off<d.last,a=changed?d.moved:d.pos,k=changed?off-d.first:off;
-      const x=a[k],y=a[k+1],z=a[k+2],v=[0,0,0];
-      let sum=0;
-      for(let j=4*i;j<4*i+4;j++){
-        const w=d.weights[j],b=d.joints[j]*16;
-        if(!w)continue;
-        sum+=w;
-        for(let t=0;t<3;t++)v[t]+=w*(bones[b+t]*x+bones[b+4+t]*y+bones[b+8+t]*z+bones[b+12+t]);
-      }
-      const p=transform(v.map(x=>x/sum),o);
-      world.push(p);screen.push(project(p));
+  // Direct software path. Reuse flat screen and lighting buffers and write to
+  // the same depth and selection targets as terrain without building face objects.
+  function projectSkin(o,d,bones,width,height){
+    const screen=d.screen??=new Float32Array(d.pos.length);
+    const rgb=d.rgb??=new Float32Array(d.pos.length);
+    const {model:m,normal:n}=basis(o),origin=V(o.pos,eye);
+    function axis(a,scale){
+      const row=[0,0,0,dot(origin,a)*scale];
+      for(let j=0;j<3;j++)row[j]=(a[0]*m[4*j]+a[1]*m[4*j+1]+a[2]*m[4*j+2])*scale;
+      return row;
     }
-    for(let i=0;i<d.index.length;i+=3){
-      const a=d.index[i],b=d.index[i+1],c=d.index[i+2],p=screen[a],q=screen[b],r=screen[c];
-      if(!p||!q||!r||(q[0]-p[0])*(r[1]-p[1])>=(r[0]-p[0])*(q[1]-p[1]))continue;
-      const normal=norm(cross(V(world[b],world[a]),V(world[c],world[a])));
-      const light=.56+.55*Math.max(0,dot(normal,lighting.dir));
-      const mask=3*(d.color[4*a+3]%8);
-      let rgb=0;
-      for(let j=0;j<3;j++)rgb=256*rgb+Math.min(255,Math.round(d.color[4*a+j]*light*colors[mask+j]**(1/2.2)));
-      faces.push({p:[p,q,r],z:(p[2]+q[2]+r[2])/3,id:o.id,color:'rgb('+(rgb>>16)+','+((rgb>>8)&255)+','+(rgb&255)+')',light});
+    const rx=axis(right,width*focal/W),ry=axis(up,-height*focal/H),rz=axis(forward,1);
+    const sun=studio?[-.505,.722,.47]:lighting.dir;
+    const half=norm(V(sun,forward));
+    const ambient=studio?.54:lighting.ambient, power=studio?.62:lighting.power;
+    const tint=Wayfarers.palette(o.actor);
+    for(let k=0;k<tint.length;k++)tint[k]=tint[k]**(1/2.2);
+    const {norm:normal,color,pos,moved,first,last,joints,weights}=d;
+    for(let i=0,k=0;i<pos.length;i+=3,k+=4){
+      const animated=i>=first&&i<last;
+      const a=animated?moved:pos,off=animated?i-first:i;
+      const x=a[off],y=a[off+1],z=a[off+2];
+      const nx=normal[i],ny=normal[i+1],nz=normal[i+2];
+      let X=0,Y=0,Z=0,U=0,Vy=0,S=0,sum=0;
+      for(let j=k;j<k+4;j++){
+        const weight=weights[j];
+        if(!weight)continue;
+        const b=joints[j]*16;
+        X+=weight*(bones[b]*x+bones[b+4]*y+bones[b+8]*z+bones[b+12]);
+        Y+=weight*(bones[b+1]*x+bones[b+5]*y+bones[b+9]*z+bones[b+13]);
+        Z+=weight*(bones[b+2]*x+bones[b+6]*y+bones[b+10]*z+bones[b+14]);
+        U+=weight*(bones[b]*nx+bones[b+4]*ny+bones[b+8]*nz);
+        Vy+=weight*(bones[b+1]*nx+bones[b+5]*ny+bones[b+9]*nz);
+        S+=weight*(bones[b+2]*nx+bones[b+6]*ny+bones[b+10]*nz);
+        sum+=weight;
+      }
+      X/=sum;Y/=sum;Z/=sum;
+      const depth=rz[0]*X+rz[1]*Y+rz[2]*Z+rz[3];
+      if(depth<=.12){screen[i+2]=0;continue}
+      screen[i]=width*.5+(rx[0]*X+rx[1]*Y+rx[2]*Z+rx[3])/depth;
+      screen[i+1]=height*.5+(ry[0]*X+ry[1]*Y+ry[2]*Z+ry[3])/depth;
+      screen[i+2]=1/depth;
+      const u=n[0]*U+n[3]*Vy+n[6]*S,v=n[1]*U+n[4]*Vy+n[7]*S,w=n[2]*U+n[5]*Vy+n[8]*S;
+      const inv=1/Math.sqrt(Math.max(1e-8,u*u+v*v+w*w));
+      const light=(u*sun[0]+v*sun[1]+w*sun[2])*inv;
+      const spec=Math.max(0,(u*half[0]+v*half[1]+w*half[2])*inv);
+      const mat=color[k+3]>>3,mask=3*(color[k+3]&7);
+      const wrap=mat===0?.25:.07;
+      const shade=ambient*(1+.23*v*inv)+power*Math.max(0,(light+wrap)/(1+wrap));
+      const shine=spec**24*(mat===5||mat===6?88:mat===7?54:10)*power*1.65;
+      rgb[i]=Math.min(255,color[k]*tint[mask])*shade*1.04+shine;
+      rgb[i+1]=Math.min(255,color[k+1]*tint[mask+1])*shade+shine;
+      rgb[i+2]=Math.min(255,color[k+2]*tint[mask+2])*shade*.98+shine;
+    }
+  }
+
+  function cpu(queue,data,width,height,depth,pick){
+    for(const {o,d,rig,state} of queue){
+      const {bones,face}=Wayfarers.pose(rig,o.actor,state);
+      Wayfarers.morph(d,face);
+      projectSkin(o,d,bones,width,height);
+      const {screen:p,rgb,index}=d;
+      for(let j=0;j<index.length;j+=3){
+        const a=3*index[j],b=3*index[j+1],c=3*index[j+2];
+        const az=p[a+2],bz=p[b+2],cz=p[c+2];
+        if(!az||!bz||!cz)continue;
+        const ax=p[a],ay=p[a+1],bx=p[b],by=p[b+1],cx=p[c],cy=p[c+1];
+        const det=(by-cy)*(ax-cx)+(cx-bx)*(ay-cy);
+        if(det>=-1e-7)continue;
+        const x0=Math.max(0,Math.ceil(Math.min(ax,bx,cx)-.5)),x1=Math.min(width-1,Math.floor(Math.max(ax,bx,cx)-.5));
+        const y0=Math.max(0,Math.ceil(Math.min(ay,by,cy)-.5)),y1=Math.min(height-1,Math.floor(Math.max(ay,by,cy)-.5));
+        if(x0>x1||y0>y1)continue;
+        const du=(by-cy)/det,dv=(cy-ay)/det,uy=(cx-bx)/det,vy=(ax-cx)/det;
+        const ux0=du*(x0+.5-cx),vx0=dv*(x0+.5-cx);
+        for(let y=y0;y<=y1;y++){
+          let u=ux0+uy*(y+.5-cy),v=vx0+vy*(y+.5-cy);
+          for(let x=x0;x<=x1;x++,u+=du,v+=dv){
+            const t=1-u-v;
+            if(u<-.000001||v<-.000001||t<-.000001)continue;
+            const z=u*az+v*bz+t*cz,idx=y*width+x;
+            if(z<=depth[idx])continue;
+            depth[idx]=z;pick[idx]=o.id;
+            data[4*idx]=u*rgb[a]+v*rgb[b]+t*rgb[c];
+            data[4*idx+1]=u*rgb[a+1]+v*rgb[b+1]+t*rgb[c+1];
+            data[4*idx+2]=u*rgb[a+2]+v*rgb[b+2]+t*rgb[c+2];
+            data[4*idx+3]=255;
+          }
+        }
+      }
     }
   }
   return {render,cpu};
