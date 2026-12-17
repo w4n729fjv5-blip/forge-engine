@@ -606,3 +606,229 @@ test('software characters share scene depth, picking and reusable animation buff
   });
   expect(result).toEqual({cpu:true,picked:true,visible:true,changed:true,reused:true,occluded:true});
 });
+
+test('seeded landscapes reproduce terrain and keep old project data valid',async({page})=>{
+  const result=await page.evaluate(()=>{
+    const g=clone(objs[0]);
+    delete g.world;delete g.heights;
+    const old=validate([g])[0];
+    const build=(type,seed,density=1)=>{
+      const draft=clone(old);
+      Landscape.generate(draft,type,seed,1,density);
+      return validate([draft])[0];
+    };
+    const a=build('Valley',412),b=build('Valley',412);
+    const c=build('Highlands',191),d=build('Meadow',191);
+    const empty=build('Valley',99,0),flat=build('Flat',99,0);
+    const invalid=clone(c);invalid.world.items[0][1]=-1;
+    let rejected=false;
+    try{validate([invalid])}catch{rejected=true}
+    return [!old.world,JSON.stringify(a)===JSON.stringify(b),JSON.stringify(a)!==JSON.stringify(build('Valley',414)),
+      Math.max(...c.heights)>Math.max(...d.heights),empty.world.items.length===0,flat.heights.every(v=>v===0),rejected,
+      a.world.items.length<=900, new Set(a.world.items.map(f=>f[0])).size===4];
+  });
+  expect(result.every(Boolean),JSON.stringify(result)).toBeTruthy();
+});
+
+test('generator and six landscape brushes work in the viewport with undo and autosave',async({page})=>{
+  test.setTimeout(80000);
+  const errors=[];
+  page.on('pageerror',e=>errors.push(e.message));
+  await page.locator('#fileMenu').click();
+  await page.locator('#new').click();
+  await page.locator('#emptyScene').click();
+  await page.locator('#terrain').click();
+  await page.locator('#createTerrain').click();
+  await page.locator('#biome').selectOption('Meadow');
+  await page.locator('#density').fill('0');
+  await page.locator('#seed').fill('51');
+  await page.locator('#generate').click();
+  expect(await page.evaluate(()=>objs[0].world.seed)).toBe(51);
+  await page.locator('#radius').fill('1');
+  await page.locator('#view').focus();
+  await page.keyboard.press('7');
+  await page.waitForFunction(()=>cam.pitch>1.55 && forward[1]<-.99);
+  const b=await page.locator('#view').boundingBox();
+  const position=async (x,z)=>page.evaluate(([x,z])=>project([x,topAt(x,z,100),z]),[x,z]);
+  let n=0;
+  for(const kind of ['Forest','Grass','Rocks','Cliffs','River','Road']){
+    await page.locator('[data-brush="'+kind+'"]').click();
+    const x=(n%3-1)*3,z=2.8*(Math.floor(n++/3)-.5);
+    const p=await position(x,z);
+    await page.mouse.move(b.x+p[0],b.y+p[1]);
+    await page.mouse.down();
+    await page.mouse.move(b.x+p[0]+b.width*.08,b.y+p[1],{steps:3});
+    await page.mouse.up();
+    const found=await page.evaluate(kind=>{
+      const w=objs[0].world;
+      return w.items.some(a=>a[0]===kind)||w.paths.some(p=>p.type===kind&&p.points.length>=2);
+    },kind);
+    expect(found,kind).toBe(true);
+  }
+  await page.locator('#undo').click();
+  expect(await page.evaluate(()=>objs[0].world.paths.map(p=>p.type))).toEqual(['River']);
+  await page.locator('#redo').click();
+  const scene=await page.evaluate(()=>snap());
+  await page.reload();
+  expect(await page.evaluate(()=>JSON.parse(snap()))).toEqual(JSON.parse(scene));
+  expect(errors).toEqual([]);
+});
+
+test('iPad layouts keep workspace controls accessible and allow filtering and command search',async({page})=>{
+  for(const [width,height] of [[1180,820],[1024,768],[820,1180]]){
+    await page.setViewportSize({width,height});
+    await page.locator('#terrain').click();
+    for(const selector of ['#play','#studioCharacter','#sceneTab','[data-brush="Cliffs"]','#drawTerrain']){
+      await expect(page.locator(selector)).toBeInViewport({ratio:.94});
+    }
+    await page.locator('#sceneTab').click();
+    await expect(page.locator('#sceneFilter')).toBeVisible();
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBeTruthy();
+  }
+  await page.locator('#sceneFilter').fill('mill');
+  await expect(page.locator('#hierarchy button:visible')).toHaveCount(1);
+  await page.locator('#hierarchy button:visible').click();
+  await expect(page.locator('#panelTitle')).toHaveText('Inspector');
+  await page.keyboard.press('Control+k');
+  await page.locator('#commandInput').fill('river');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('[data-brush="River"]')).toHaveAttribute('aria-pressed','true');
+  await page.locator('#studioModel').click();
+  await expect(page.locator('#studioTitle')).toHaveText('Model Studio');
+  await page.locator('#studioCancel').click();
+  await expect(page.locator('#brushPanel')).toBeVisible();
+});
+
+test('landmarks, bridge footing and the shared scene renderer survive Play',async({page,browserName})=>{
+  const errors=[];
+  page.on('console',m=>{if(/Unable to compile effect|INVALID_OPERATION|shader compilation error/i.test(m.text()))errors.push(m.text())});
+  await page.waitForFunction(()=>frameStats.triangles>1000);
+  const world=await page.evaluate(()=>{
+    const [g,m,h,b]=objs;
+    return [blocked(m.pos[0],m.pos[2],0),blocked(h.pos[0],h.pos[2],0),
+      topAt(b.pos[0],b.pos[2],2)>.2,!blocked(0,0,0),!!Landscape.surface(project([0,0,2]))];
+  });
+  expect(world).toEqual([true,true,true,true,true]);
+  if(browserName==='chromium'){
+    await page.waitForFunction(()=>babActive && [...bab.entries.values()].filter(e=>e.scenery&&e.mesh.isReady(true)).length>=5);
+  }
+  await page.locator('#play').click();
+  await page.waitForFunction(()=>player?.gait&&frameStats.cached>=4);
+  if(browserName==='chromium'){
+    const gpuState=await page.evaluate(()=>[gpuActive,gpu.gl.getError(),gpu.scenery.entries.size,frameStats.skinned]);
+    expect(gpuState).toEqual([true,0,6,1]);
+  }
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#play')).toHaveText('Play');
+  expect(errors).toEqual([]);
+});
+
+test('sky choice and project settings persist, invalid autosaves stay intact',async({page})=>{
+  await page.locator('[data-sky="Dusk"]').click();
+  await page.locator('#haze').fill('0.5');
+  await page.reload();
+  await expect(page.locator('[data-sky="Dusk"]')).toHaveAttribute('aria-pressed','true');
+  await expect(page.locator('#haze')).toHaveValue('0.5');
+  await page.evaluate(()=>localStorage.setItem('forge-v1','bad-data'));
+  await page.reload();
+  await expect(page.locator('#status')).toContainText('unreadable');
+  expect(await page.evaluate(()=>localStorage.getItem('forge-v1'))).toBe('bad-data');
+});
+
+test('terrain eraser cuts one section, and painted colliders update without reloading',async({page})=>{
+  const data=await page.evaluate(()=>{
+    const g=objs[0];
+    Landscape.generate(g,'Flat',71);
+    g.world.paths.push({type:'Road',width:1,points:[[.2,.5],[.8,.5]]});
+    $('radius').value='1';
+    $('brush').value='Erase details';
+    Landscape.stroke(g,[0,0,0],{});
+    const parts=Landscape.validate(g.world).paths;
+    const before=blocked(0,0,0);
+    $('brush').value='Forest';
+    Landscape.stroke(g,[0,0,0],{});
+    const solid=blocked(0,0,0);
+    $('brush').value='Erase details';
+    Landscape.stroke(g,[0,0,0],{});
+    return [parts.length,parts[0].points.at(-1)[0]<.5,parts[1].points[0][0]>.5,before,solid,blocked(0,0,0)];
+  });
+  expect(data).toEqual([2,true,true,false,true,false]);
+});
+
+test('opening a project preserves its environment and undo restores the previous asset library',async({page})=>{
+  const asset=await page.evaluate(()=>clone(objs[2]));
+  const project={format:'forge',version:1,assets:[asset],objects:[asset],environment:{sky:'Mist',quality:'fixed'}};
+  await page.locator('#file').setInputFiles({name:'example.forge.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(project))});
+  await expect(page.locator('#status')).toHaveText('Project opened');
+  await expect(page.locator('#hierarchy button')).toHaveCount(1);
+  await expect(page.locator('#assetList option')).toHaveCount(2);
+  await expect(page.locator('#quality')).toHaveValue('fixed');
+  await expect(page.locator('[data-sky="Mist"]')).toHaveAttribute('aria-pressed','true');
+  await page.locator('#undo').click();
+  await expect(page.locator('#assetList option')).toHaveCount(1);
+  await expect(page.locator('#hierarchy button')).toHaveCount(5);
+  await expect(page.locator('#quality')).toHaveValue('auto');
+  await page.locator('#redo').click();
+  await expect(page.locator('#assetList option')).toHaveCount(2);
+  await expect(page.locator('#hierarchy button')).toHaveCount(1);
+  await expect(page.locator('#quality')).toHaveValue('fixed');
+});
+
+test('Play measures real frame intervals and draws color, and Stop restores editor picking',async({page,browserName})=>{
+  test.setTimeout(55000);
+  await page.locator('#play').click();
+  await page.waitForFunction(()=>player?.gait&&frameStats.triangles>40000);
+  await page.locator('#fps').click();
+  await expect(page.locator('#perf')).toBeVisible();
+  await expect(page.locator('#frameMedian')).toContainText('ms');
+  await page.keyboard.down('w');
+  await page.waitForFunction(()=>Math.abs(player.z)>.3);
+  await page.keyboard.up('w');
+  const result=await page.evaluate(async()=>{
+    let times=[];
+    for(let i=0;i<24;i++)times.push(await new Promise(resolve=>requestAnimationFrame(resolve)));
+    const ms=times.slice(1).map((t,i)=>t-times[i]).sort((a,b)=>a-b);
+    const surface=gpuActive&&!babActive?gpuCanvas:cv;
+    const sample=document.createElement('canvas');sample.width=64;sample.height=36;
+    const ctx=sample.getContext('2d');
+    ctx.drawImage(surface,0,0,64,36);
+    const px=ctx.getImageData(0,0,64,36).data;
+    let opaque=0;
+    for(let i=0;i<px.length;i+=4)if(px[i+3]&&px[i]+px[i+1]+px[i+2]>60)opaque++;
+    return {backend:$('renderer').textContent,median:ms[11],p95:ms[21],frames:times.length,
+      width:depthW,height:depthH,triangles:frameStats.triangles,opaque,gpuError:gpuActive?gpu.gl.getError():0};
+  });
+  console.log('Forge Play browser sample',browserName,JSON.stringify(result));
+  expect(result.opaque).toBeGreaterThan(800);
+  expect(result.gpuError).toBe(0);
+  if(browserName==='chromium')await expect(page.locator('.playSurface')).toBeVisible();
+  await page.locator('#fps').click();
+  await page.locator('#play').click();
+  await expect(page.locator('.playSurface')).toBeHidden();
+  await page.waitForFunction(()=>!playing&&hit(...project([0,0,2]))===objs[0].id);
+});
+
+test.describe('iPad touch and hardware keyboard together',()=>{
+  test.use({hasTouch:true,viewport:{width:1180,height:820}});
+  test('tap a brush stroke, undo it by keyboard and navigate on a narrow screen',async({page})=>{
+    test.setTimeout(45000);
+    await page.locator('#terrain').tap();
+    await page.locator('#terrainMap').tap();
+    await page.locator('[data-brush="Grass"]').tap();
+    await page.waitForFunction(()=>forward[1]<-.99);
+    const before=await page.evaluate(()=>objs[0].world.items.length);
+    const box=await page.locator('#view').boundingBox();
+    await page.touchscreen.tap(box.x+box.width*.5,box.y+box.height*.5);
+    await page.waitForFunction(n=>objs[0].world.items.length>n,before);
+    await page.keyboard.press('Control+z');
+    expect(await page.evaluate(()=>objs[0].world.items.length)).toBe(before);
+    await page.setViewportSize({width:820,height:1180});
+    await page.locator('#sceneTab').tap();
+    await page.locator('#hierarchy button').nth(1).tap();
+    await expect(page.getByLabel('Object name')).toHaveValue('Windmill');
+    await page.locator('#hideRight').tap();
+    await expect(page.locator('#details')).toBeHidden();
+    await page.locator('#showRight').tap();
+    await expect(page.locator('#details')).toBeVisible();
+  });
+});
